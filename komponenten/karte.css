@@ -1,0 +1,45 @@
+/* Berlin-Karte: Bezirke in hellem Rasengrün, der gewählte Bezirk in vollem Rasengrün. */
+.zk {
+  --rasen: #1E7D4C; --tafel: #163B2E; --kreide: #FFFFFF; --text: #1F2622; --leise: #5E6862;
+  --linie: #D9DFDA; --flaeche: #F2F5F2; --hell: #DCEBE2; --mittel: #B9D9C5;
+  container-type: inline-size; font-family: "Barlow", sans-serif; color: var(--text); font-size: 1rem;
+}
+.zk-raster { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+@container (min-width: 760px) {
+  .zk-raster { grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); }
+}
+.zk button { font: inherit; color: inherit; cursor: pointer; }
+.zk button:focus-visible, .zk path:focus-visible { outline: 2px solid var(--rasen); outline-offset: 2px; }
+
+.zk-karte svg { display: block; width: 100%; height: auto; }
+.zk path { fill: var(--hell); stroke: var(--kreide); stroke-width: 2.5; stroke-linejoin: round;
+  vector-effect: non-scaling-stroke; cursor: pointer; transition: fill .12s; outline: none; }
+.zk path:hover { fill: var(--mittel); }
+.zk path.an { fill: var(--rasen); }
+.zk path.fest { fill: var(--tafel); }
+.zk text { font-family: "Barlow Condensed", sans-serif; font-weight: 600; font-size: 23px; fill: var(--tafel);
+  text-anchor: middle; pointer-events: none; }
+.zk text.an { fill: var(--kreide); }
+@container (max-width: 520px) { .zk text { display: none; } }
+
+/* Bereich mit Vereinen und Sportanlagen */
+.zk-info { padding-right: .25rem; }
+.zk-info .kopf { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; }
+.zk-info h3 { margin: 0; font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-size: 1.6rem; line-height: 1.15; }
+.zk-info h4 { margin: 1rem 0 .3rem; font-family: "Barlow Condensed", sans-serif; font-weight: 600; font-size: 1.1rem; }
+.zk-info .zahlen { margin: .3rem 0 .5rem; color: var(--leise); font-size: .9rem; line-height: 1.45; }
+.zk-info ul { list-style: none; margin: 0; padding: 0; }
+.zk-info li { border-bottom: 1px solid var(--flaeche); }
+.zk-info .anlagen li { padding: .45rem 0; display: flex; flex-direction: column; }
+.zk-info .name { font-weight: 600; }
+.zk-info .zusatz { color: var(--leise); font-size: .85rem; line-height: 1.4; }
+.zk-info .verein, .zk-info .bezirk { width: 100%; display: flex; flex-direction: column; align-items: flex-start;
+  padding: .45rem .4rem; margin: 0 -.4rem; border: 0; background: none; text-align: left; border-radius: 4px; }
+.zk-info .bezirk { flex-direction: row; justify-content: space-between; align-items: baseline; }
+.zk-info .verein:hover, .zk-info .bezirk:hover { background: var(--flaeche); }
+.zk-info .verein .name { color: var(--rasen); }
+.zk-info .zahl { color: var(--leise); font-size: .85rem; }
+.zk-info .loesen { border: 1px solid var(--linie); background: var(--kreide); border-radius: 4px;
+  padding: .2rem .6rem; font-size: .85rem; white-space: nowrap; }
+.zk-info .loesen:hover { border-color: var(--rasen); color: var(--rasen); }
+.zk-info .leer { padding: .45rem 0; color: var(--leise); font-size: .9rem; }

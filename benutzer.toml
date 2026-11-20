@@ -1,0 +1,39 @@
+# Konten für die Anmeldung, Passwörter im Klartext (so im Team besprochen, nur für die Vorführung).
+#
+# rolle:    Verein, Staffelleitung, Sportgericht oder Verband
+# verein:   nur bei Rolle Verein, genauer Name aus der Tabelle verein
+# staffeln: nur bei Rolle Staffelleitung, Kurznamen aus v_staffel; fehlt die Zeile, gelten alle Staffeln
+#
+# Der Verband darf alles, auch für jeden Verein handeln.
+# Änderungen an dieser Datei gelten ab der nächsten Anmeldung, ein Neustart der App ist nicht nötig.
+
+[[benutzer]]
+name = "verband"
+passwort = "verband2026"
+rolle = "Verband"
+anzeigename = "Berliner Fußball-Verband"
+
+[[benutzer]]
+name = "staffelleitung"
+passwort = "staffel2026"
+rolle = "Staffelleitung"
+anzeigename = "Staffelleitung Landesliga"
+staffeln = ["Landesliga 1", "Landesliga 2"]
+
+[[benutzer]]
+name = "sportgericht"
+passwort = "gericht2026"
+rolle = "Sportgericht"
+anzeigename = "Sportgericht"
+
+[[benutzer]]
+name = "blankenburg"
+passwort = "blankenburg2026"
+rolle = "Verein"
+verein = "VfL Blankenburg 46"
+
+[[benutzer]]
+name = "britz"
+passwort = "britz2026"
+rolle = "Verein"
+verein = "FC Britz 76"

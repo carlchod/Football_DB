@@ -5,6 +5,7 @@ from html import escape
 
 import streamlit as st
 
+import auth
 import db
 import ui
 
@@ -39,7 +40,7 @@ def _spielauswahl(staffel_id, bedingung, schluessel, absteigend=False, leer="Kei
 def seite_bericht_erfassen():
     st.title("Spielbericht erfassen")
     ui.meldung_zeigen()
-    staffel_id = ui.staffel_waehler()
+    staffel_id = ui.staffel_waehler(erlaubt=auth.staffeln())
 
     fehlend = db.abfrage("""SELECT spieltag, heim, gast, anstoss_zeit FROM v_spiel
                             WHERE staffel_id = %s AND status = 'bericht_fehlt' ORDER BY anstoss_zeit""", (staffel_id,))
@@ -148,7 +149,7 @@ def seite_bericht_erfassen():
 def seite_verlegen():
     st.title("Spiel verlegen")
     ui.meldung_zeigen()
-    staffel_id = ui.staffel_waehler()
+    staffel_id = ui.staffel_waehler(erlaubt=auth.staffeln())
     spiel_id, spiel = _spielauswahl(staffel_id, "status IN ('angesetzt', 'aufgestellt')", f"verlegen_{staffel_id}",
                                     leer="In dieser Staffel steht kein Spiel mehr an.")
     if spiel_id is None:
@@ -227,7 +228,7 @@ ROLLEN = ["Schiedsrichter", "Assistent 1", "Assistent 2"]
 def seite_schiedsrichter():
     st.title("Schiedsrichter einteilen")
     ui.meldung_zeigen()
-    staffel_id = ui.staffel_waehler()
+    staffel_id = ui.staffel_waehler(erlaubt=auth.staffeln())
     ebene = int(db.wert("SELECT ebene FROM v_staffel WHERE staffel_id = %s", (staffel_id,)))
     offen = db.abfrage("""
         SELECT s.spiel_id FROM v_spiel s

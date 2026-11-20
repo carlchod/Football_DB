@@ -81,9 +81,30 @@ table.zl-tabelle tr.markiert td { background: #E6F2EA; }
 .zl-verlauf .g { padding-left: .75rem; }
 .zl-verlauf .stand { font-family: "Barlow Condensed", sans-serif; font-weight: 700; margin: 0 .3rem; }
 
+/* Blätterleiste wie in einem Forum: kompakte Knöpfe, Lücken als Auslassungszeichen */
+div[class*="st-key-blaettern_"] button { min-width: 2.5rem; min-height: 2.5rem; padding: 0 .55rem;
+  font-variant-numeric: tabular-nums; }
+div[class*="st-key-blaettern_"] button p { font-weight: 600; }
+.zl-luecke { display: inline-block; color: var(--leise); padding: 0 .15rem; letter-spacing: .05em; }
+
+/* Passhistorie eines Spielers */
+ul.zl-paesse { list-style: none; padding: 0 !important; margin: 0 !important; }
+ul.zl-paesse li { margin: 0 !important; padding: .4rem 0; border-bottom: 1px solid var(--flaeche); line-height: 1.35; }
+.zl-paesse li:last-child { border-bottom: 0; }
+.zl-paesse span { display: block; color: var(--leise); font-size: .875rem; }
+
+/* Angemeldetes Konto in der Seitenleiste */
+.zl-konto { margin: 1rem 0 .5rem; padding-top: .9rem; border-top: 1px solid rgba(255,255,255,.18);
+  font-size: .875rem; line-height: 1.35; }
+.zl-konto span { display: block; opacity: .75; }
+.zl-konto strong { display: block; font-size: 1rem; }
+
 @media (max-width: 640px) {
   .zl-spiel { gap: .45rem; } .zl-tafel { min-width: 3.8rem; font-size: 1.25rem; }
   .zl-kopf .team { font-size: 1.35rem; } .zl-tafel.gross { font-size: 2.25rem; min-width: 5.5rem; }
+  /* Auf dem Handy passen die Zahlen in eine Zeile, wenn die Pfeile wegfallen */
+  div[class*="st-key-zlpfeil_"] { display: none; }
+  div[class*="st-key-blaettern_"] button { min-width: 2.25rem; padding: 0 .4rem; }
 }
 </style>
 """
@@ -122,19 +143,55 @@ def staffeln() -> pd.DataFrame:
                       "ORDER BY ebene, nummer")
 
 
-def staffel_waehler(label: str = "Staffel") -> int:
-    """Segmentierte Auswahl der Staffel; die Wahl bleibt beim Seitenwechsel erhalten."""
+def staffel_waehler(label: str = "Staffel", erlaubt: list[int] | None = None) -> int:
+    """Segmentierte Auswahl der Staffel; die Wahl bleibt beim Seitenwechsel erhalten.
+
+    erlaubt: nur diese Staffeln anbieten (Staffelleitung mit eigenen Staffeln); None heißt alle.
+    """
     df = staffeln()
+    if erlaubt is not None:
+        df = df[df["staffel_id"].isin(erlaubt)]
     namen = dict(zip(df["staffel_id"].astype(int), df["kurzname"]))
     ids = list(namen)
     if st.session_state.get("staffel") not in ids:
-        st.session_state["staffel"] = st.session_state.get("staffel_merk", ids[0])
+        merk = st.session_state.get("staffel_merk")
+        st.session_state["staffel"] = merk if merk in ids else ids[0]
     wahl = st.segmented_control(label, ids, format_func=namen.get, key="staffel",
                                 label_visibility="collapsed")
     if wahl is None:                                   # Abwählen durch erneuten Klick ignorieren
         wahl = st.session_state.get("staffel_merk", ids[0])
     st.session_state["staffel_merk"] = wahl
     return int(wahl)
+
+
+def blaettern(nummern: list[int], aktuell: int, merk: str, hinweise: dict | None = None,
+              zurueck: str = "Zurück", weiter: str = "Weiter", nachbarn: int = 2):
+    """Blätterleiste wie in einem Forum: ‹ 1 … 4 5 [6] 7 8 … 26 ›
+
+    Zeigt die erste und letzte Nummer, die aktuelle mit `nachbarn` Nummern davor und danach,
+    dazwischen Auslassungszeichen. Ein Klick setzt st.session_state[merk]; die Seite liest den Wert
+    im nächsten Durchlauf. `hinweise` sind Tooltips je Nummer (zum Beispiel das Datum).
+    """
+    hinweise = hinweise or {}
+    i = nummern.index(aktuell)
+    sichtbar = sorted({0, len(nummern) - 1, *range(max(0, i - nachbarn), min(len(nummern), i + nachbarn + 1))})
+
+    def setzen(n):
+        st.session_state[merk] = n
+
+    with st.container(horizontal=True, gap="xsmall", vertical_alignment="center", key=f"blaettern_{merk}"):
+        st.button("", icon=":material/chevron_left:", key=f"zlpfeil_{merk}_zurueck", help=zurueck,
+                  disabled=i == 0, on_click=setzen, args=(nummern[max(i - 1, 0)],))
+        vorher = None
+        for j in sichtbar:
+            if vorher is not None and j - vorher > 1:
+                st.markdown('<span class="zl-luecke">…</span>', unsafe_allow_html=True, width="content")
+            n = nummern[j]
+            st.button(str(n), key=f"zlseite_{merk}_{n}", help=hinweise.get(n),
+                      type="primary" if j == i else "secondary", on_click=setzen, args=(n,))
+            vorher = j
+        st.button("", icon=":material/chevron_right:", key=f"zlpfeil_{merk}_weiter", help=weiter,
+                  disabled=i == len(nummern) - 1, on_click=setzen, args=(nummern[min(i + 1, len(nummern) - 1)],))
 
 
 def staffel_name(staffel_id: int) -> str:

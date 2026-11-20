@@ -1,0 +1,98 @@
+/* Teambuilder. Farben wie in der App: Rasen, Anzeigetafel, Kreide; Gelb für die Auswahl, Rot für Sperren. */
+.zb {
+  --rasen: #1E7D4C; --rasen-dunkel: #1A6F43; --tafel: #163B2E; --kreide: #FFFFFF; --text: #1F2622;
+  --leise: #5E6862; --linie: #D9DFDA; --flaeche: #F2F5F2; --gelb: #F2C12E; --rot: #C8323C;
+  container-type: inline-size; font-family: "Barlow", sans-serif; color: var(--text); font-size: 1rem;
+}
+.zb button { font: inherit; color: inherit; cursor: pointer; }
+.zb button:focus-visible { outline: 2px solid var(--rasen); outline-offset: 2px; }
+
+/* Werkzeugleiste: Formationen links, Aktionen rechts */
+.leiste { display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: space-between; align-items: center; }
+.formationen, .aktionen, .filter { display: flex; flex-wrap: wrap; gap: .35rem; }
+.chip { font-family: "Barlow Condensed", sans-serif !important; font-weight: 600 !important; font-size: 1rem !important;
+  border: 1px solid var(--linie); background: var(--kreide); padding: .3rem .75rem; border-radius: 4px;
+  font-variant-numeric: tabular-nums; }
+.chip:hover { border-color: var(--rasen); }
+.chip.an { background: var(--rasen); border-color: var(--rasen); color: var(--kreide) !important; }
+.chip.klein { font-size: .9rem !important; padding: .15rem .55rem; }
+.knopf { border: 1px solid var(--linie); background: var(--kreide); padding: .35rem .75rem; border-radius: 4px;
+  font-size: .9rem !important; }
+.knopf:hover { border-color: var(--rasen); color: var(--rasen) !important; }
+.hinweis { margin: .6rem 0 .75rem; color: var(--leise); font-size: .9rem; min-height: 1.3em; }
+
+/* Bühne: Platz und Bank links, Kader rechts; schmal untereinander */
+.buehne { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+@container (min-width: 760px) {
+  .buehne { grid-template-columns: minmax(0, 1.45fr) minmax(250px, 1fr); align-items: stretch; }
+  .rechts { min-height: 0; }
+  .liste { flex: 1 1 0; max-height: none !important; }
+}
+
+/* Spielfeld */
+.platz { position: relative; aspect-ratio: 68 / 80; border-radius: 6px; container-type: inline-size;
+  background: repeating-linear-gradient(180deg, var(--rasen) 0 10%, var(--rasen-dunkel) 10% 20%); }
+.linien { position: absolute; inset: 0; width: 100%; height: 100%; fill: none;
+  stroke: rgba(255, 255, 255, .55); stroke-width: .35; }
+.linien .punkt { fill: rgba(255, 255, 255, .55); }
+.pos { position: absolute; transform: translate(-50%, -50%); width: 15cqw; min-width: 44px; max-width: 96px; }
+
+/* Spielerkarte */
+.karte-rahmen { position: relative; }
+.karte { width: 100%; min-height: 5.4em; display: flex; flex-direction: column; align-items: center; padding: 0 0 .3em;
+  border: 0; border-radius: 5px; background: var(--kreide); color: var(--tafel) !important;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, .22); font-size: clamp(9px, 2.3cqw, 13px) !important; line-height: 1.2; }
+.karte .kuerzel { align-self: stretch; display: flex; justify-content: center; align-items: center; gap: .3em;
+  background: var(--tafel); color: var(--kreide); border-radius: 5px 5px 0 0; padding: .12em 0;
+  font-family: "Barlow Condensed", sans-serif; font-weight: 600; letter-spacing: .04em; }
+.karte .nr { font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-size: 2.1em; line-height: 1.05;
+  margin-top: .1em; font-variant-numeric: tabular-nums; }
+.karte .name { max-width: 100%; padding: 0 .35em; font-weight: 600; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.karte.leer { background: rgba(255, 255, 255, .1); border: 1.5px dashed rgba(255, 255, 255, .8);
+  color: var(--kreide) !important; box-shadow: none; justify-content: flex-start; }
+.karte.leer .kuerzel { background: transparent; }
+.karte.leer .plus { font-family: "Barlow Condensed", sans-serif; font-weight: 600; font-size: 2em; line-height: 1.1; }
+.karte.leer:hover { background: rgba(255, 255, 255, .22); }
+.karte.aktiv, .karte:focus-visible { outline: 3px solid var(--gelb) !important; outline-offset: 1px; }
+.karte.gesperrt { box-shadow: inset 0 -.35em 0 var(--rot), 0 2px 0 rgba(0, 0, 0, .22); }
+.fremd-punkt { display: inline-block; width: .55em; height: .55em; border-radius: 50%; background: var(--gelb); }
+.weg { position: absolute; top: -.5em; right: -.5em; width: 1.6em; height: 1.6em; padding: 0; border: 0;
+  border-radius: 50%; background: var(--tafel); color: var(--kreide) !important; font-size: clamp(10px, 2.1cqw, 13px) !important;
+  line-height: 1; opacity: 0; transition: opacity .12s; }
+.karte-rahmen:hover .weg, .karte-rahmen:focus-within .weg { opacity: 1; }
+@media (hover: none) { .weg { opacity: .9; } }
+
+/* Ersatzbank */
+.bank { margin-top: .75rem; padding: .55rem .6rem .7rem; border-radius: 6px; background: var(--tafel);
+  container-type: inline-size; }
+.bankkopf { display: flex; justify-content: space-between; color: var(--kreide); margin-bottom: .45rem;
+  font-family: "Barlow Condensed", sans-serif; font-weight: 600; letter-spacing: .02em; }
+.bankkopf span:last-child { opacity: .75; font-weight: 500; }
+.bankreihe { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: .45rem; }
+.bankreihe .karte { font-size: clamp(10px, 2.1cqw, 13px) !important; }
+.bankreihe .karte.leer { border-color: rgba(255, 255, 255, .45); }
+
+/* Kaderliste */
+.rechts { display: flex; flex-direction: column; border: 1px solid var(--linie); border-radius: 6px; background: var(--kreide); }
+.kaderkopf { display: flex; justify-content: space-between; align-items: baseline; padding: .6rem .75rem .35rem;
+  font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-size: 1.2rem; }
+.kaderkopf span:last-child { font-family: "Barlow", sans-serif; font-weight: 400; font-size: .85rem; color: var(--leise); }
+.filter { padding: 0 .75rem .55rem; border-bottom: 1px solid var(--linie); }
+.liste { list-style: none; margin: 0; padding: 0; overflow-y: auto; max-height: 420px; }
+.spieler { display: grid; grid-template-columns: 2.1em minmax(0, 1fr) auto; align-items: center; gap: .55em;
+  width: 100%; padding: .42em .75em; border: 0; border-bottom: 1px solid var(--flaeche); background: none; text-align: left; }
+.spieler:hover { background: var(--flaeche); }
+.spieler.passt { background: #EEF6F1; }
+.spieler .nr { text-align: right; font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-size: 1.15em;
+  color: var(--tafel); font-variant-numeric: tabular-nums; }
+.spieler .wer { display: flex; align-items: baseline; gap: .5em; min-width: 0; }
+.spieler .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.spieler .zusatz { flex: none; font-size: .8rem; color: var(--leise); }
+.spieler.gesperrt .zusatz { color: var(--rot); font-weight: 600; }
+.spieler .status { font-family: "Barlow Condensed", sans-serif; font-weight: 600; font-size: .85rem; padding: .05em .45em;
+  border-radius: 3px; background: #E3F0E8; color: var(--rasen); }
+.spieler .status:empty { display: none; }
+.spieler:disabled { cursor: not-allowed; opacity: .6; }
+.spieler:disabled:hover { background: none; }
+.leer-liste { padding: .75rem; color: var(--leise); font-size: .9rem; }

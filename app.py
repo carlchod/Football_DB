@@ -2,19 +2,22 @@
 
 Start:  streamlit run app.py
 Voraussetzung: sql/views.sql ist einmal in der Datenbank ausgeführt, DB_URI steht in .streamlit/secrets.toml.
+Wer welche Seiten sieht, entscheidet die Rolle des angemeldeten Kontos (benutzer.toml, siehe auth.py).
 """
 
 import importlib
+from html import escape
 
 import streamlit as st
 
+import auth
 import db
 import ui
 
 # Über importlib statt "from seiten import ...", damit Streamlit geänderte Seiten beim Speichern neu lädt
-oeffentlich, verein, staffelleitung, sportgericht, verband = (
+oeffentlich, verein, staffelleitung, sportgericht, verband, konto = (
     importlib.import_module(f"seiten.{name}")
-    for name in ("oeffentlich", "verein", "staffelleitung", "sportgericht", "verband"))
+    for name in ("oeffentlich", "verein", "staffelleitung", "sportgericht", "verband", "konto"))
 
 st.set_page_config(page_title="ZLMV Berlin", page_icon=":material/sports_soccer:", layout="wide")
 ui.stil()
@@ -24,32 +27,46 @@ for schluessel in ("staffel", "verein"):
     if schluessel in st.session_state:
         st.session_state[schluessel] = st.session_state[schluessel]
 
-seiten = {
-    "Spielbetrieb": [
-        st.Page(oeffentlich.seite_spieltag, title="Spieltag", icon=":material/sports_soccer:", url_path="spieltag", default=True),
-        st.Page(oeffentlich.seite_tabelle, title="Tabelle und Torjäger", icon=":material/table:", url_path="tabelle"),
-        st.Page(oeffentlich.seite_spielbericht, title="Spielbericht", icon=":material/article:", url_path="spielbericht"),
-        st.Page(oeffentlich.seite_vereine, title="Vereine", icon=":material/shield:", url_path="vereine"),
-    ],
-    "Verein": [
-        st.Page(verein.seite_aufstellung, title="Aufstellung melden", icon=":material/groups:", url_path="aufstellung"),
-        st.Page(verein.seite_paesse, title="Spielerpass", icon=":material/badge:", url_path="spielerpass"),
-    ],
-    "Staffelleitung": [
-        st.Page(staffelleitung.seite_bericht_erfassen, title="Spielbericht erfassen", icon=":material/edit_note:", url_path="erfassen"),
-        st.Page(staffelleitung.seite_verlegen, title="Spiel verlegen", icon=":material/event:", url_path="verlegen"),
-        st.Page(staffelleitung.seite_schiedsrichter, title="Schiedsrichter einteilen", icon=":material/sports:", url_path="schiedsrichter"),
-    ],
-    "Sportgericht": [
-        st.Page(sportgericht.seite_sportgericht, title="Verfahren und Sperren", icon=":material/gavel:", url_path="sportgericht"),
-    ],
-    "Verband": [
-        st.Page(verband.seite_verband, title="Saison im Überblick", icon=":material/monitoring:", url_path="verband"),
-    ],
-}
-ui.SEITEN.update({"spieltag": seiten["Spielbetrieb"][0], "tabelle": seiten["Spielbetrieb"][1],
-                  "spielbericht": seiten["Spielbetrieb"][2]})
+# ------------------------------------------------------------------ Seiten
 
+spieltag = st.Page(oeffentlich.seite_spieltag, title="Spieltag", icon=":material/sports_soccer:",
+                   url_path="spieltag", default=True)
+tabelle = st.Page(oeffentlich.seite_tabelle, title="Tabelle und Torjäger", icon=":material/table:", url_path="tabelle")
+spielbericht = st.Page(oeffentlich.seite_spielbericht, title="Spielbericht", icon=":material/article:",
+                       url_path="spielbericht")
+vereine = st.Page(oeffentlich.seite_vereine, title="Vereine", icon=":material/shield:", url_path="vereine")
+karte = st.Page(oeffentlich.seite_karte, title="Berlin-Karte", icon=":material/map:", url_path="karte")
+anmelden = st.Page(konto.seite_anmelden, title="Anmelden", icon=":material/login:", url_path="anmelden")
+
+aufstellung = st.Page(verein.seite_aufstellung, title="Aufstellung melden", icon=":material/groups:",
+                      url_path="aufstellung")
+paesse = st.Page(verein.seite_paesse, title="Spielerpässe", icon=":material/badge:", url_path="spielerpass")
+erfassen = st.Page(staffelleitung.seite_bericht_erfassen, title="Spielbericht erfassen", icon=":material/edit_note:",
+                   url_path="erfassen")
+verlegen = st.Page(staffelleitung.seite_verlegen, title="Spiel verlegen", icon=":material/event:", url_path="verlegen")
+schiri = st.Page(staffelleitung.seite_schiedsrichter, title="Schiedsrichter einteilen", icon=":material/sports:",
+                 url_path="schiedsrichter")
+gericht = st.Page(sportgericht.seite_sportgericht, title="Verfahren und Sperren", icon=":material/gavel:",
+                  url_path="sportgericht")
+ueberblick = st.Page(verband.seite_verband, title="Saison im Überblick", icon=":material/monitoring:",
+                     url_path="verband")
+
+# Nur Seiten, die die Rolle sehen darf, kommen in die Navigation. Andere Adressen gibt es dann nicht.
+seiten = {"Spielbetrieb": [spieltag, tabelle, spielbericht, vereine, karte]}
+if auth.rolle() is None:
+    seiten["Zugang"] = [anmelden]
+if auth.darf("Verein"):
+    eigener = auth.verein()
+    seiten[eigener[1] if eigener else "Vereine verwalten"] = [aufstellung, paesse]
+if auth.darf("Staffelleitung"):
+    seiten["Staffelleitung"] = [erfassen, verlegen, schiri]
+if auth.darf("Sportgericht"):
+    seiten["Sportgericht"] = [gericht]
+if auth.rolle() == "Verband":
+    seiten["Verband"] = [ueberblick]
+
+ui.SEITEN.update({"spieltag": spieltag, "tabelle": tabelle, "spielbericht": spielbericht, "vereine": vereine,
+                  "karte": karte})
 navigation = st.navigation(seiten, position="sidebar")
 
 if "DB_URI" not in st.secrets:
@@ -66,10 +83,22 @@ if fehlend:
              + ". Führe einmal `sql/views.sql` aus (SQL-Editor in Supabase oder psql).")
     st.stop()
 
+# Nach dem Anmelden auf die erste Seite der Rolle, nach dem Abmelden zurück zum Spieltag
+START = {"Verein": aufstellung, "Staffelleitung": erfassen, "Sportgericht": gericht, "Verband": ueberblick}
+if st.session_state.pop("_angemeldet", False):
+    st.switch_page(START[auth.rolle()])
+if st.session_state.pop("_abgemeldet", False):
+    st.switch_page(spieltag)
+
 saison = db.wert("SELECT bezeichnung FROM saison ORDER BY beginn DESC LIMIT 1")
-st.sidebar.markdown(
-    '<div style="font-family:\'Barlow Condensed\',sans-serif;font-weight:700;font-size:1.6rem;line-height:1">ZLMV</div>'
-    f'<div style="font-size:.875rem;opacity:.8">Berliner Amateurfußball<br>Saison {saison}</div>',
-    unsafe_allow_html=True)
+with st.sidebar:
+    st.markdown(
+        '<div style="font-family:\'Barlow Condensed\',sans-serif;font-weight:700;font-size:1.6rem;line-height:1">ZLMV</div>'
+        f'<div style="font-size:.875rem;opacity:.8">Berliner Amateurfußball<br>Saison {saison}</div>',
+        unsafe_allow_html=True)
+    if (b := auth.benutzer()) is not None:
+        st.markdown(f'<div class="zl-konto"><span>Angemeldet als</span><strong>{escape(b["anzeige"])}</strong>'
+                    f'<span>Rolle {escape(b["rolle"])}</span></div>', unsafe_allow_html=True)
+        st.button("Abmelden", icon=":material/logout:", on_click=auth.abmelden, key="abmelden")
 
 navigation.run()

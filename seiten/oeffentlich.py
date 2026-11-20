@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 
 import db
+import komponenten
 import ui
 
 
@@ -32,17 +33,22 @@ def seite_spieltag():
     if schluessel not in st.session_state:
         st.session_state[schluessel] = standard
     nummern = [int(n) for n in tage["spieltag"]]
+    if st.session_state[schluessel] not in nummern:
+        st.session_state[schluessel] = standard
 
-    kopf, wahl = st.columns([3, 2], vertical_alignment="bottom")
     nr = int(st.session_state[schluessel])
     zeile = tage[tage["spieltag"] == nr].iloc[0]
-    with kopf:
-        st.title(f"{nr}. Spieltag")
-        von, bis = zeile["von"], zeile["bis"]
-        st.caption(ui.staffel_name(staffel_id) + ", " + (ui.datum_lang(von) if von.date() == bis.date()
-                   else f"{ui.datum_lang(von)} bis {ui.datum_lang(bis)}"))
-    with wahl:
-        st.select_slider("Spieltag", nummern, key=schluessel, format_func=lambda n: f"{n}.")
+    st.title(f"{nr}. Spieltag")
+    von, bis = zeile["von"], zeile["bis"]
+    st.caption(ui.staffel_name(staffel_id) + ", " + (ui.datum_lang(von) if von.date() == bis.date()
+               else f"{ui.datum_lang(von)} bis {ui.datum_lang(bis)}"))
+
+    def zeitraum(r):
+        a, b = r["von"], r["bis"]
+        text = ui.datum_kurz(a) if a.date() == b.date() else f"{ui.datum_kurz(a)} bis {ui.datum_kurz(b)}"
+        return text + (", aktueller Spieltag" if int(r["spieltag"]) == standard else "")
+    ui.blaettern(nummern, nr, schluessel, hinweise={int(r["spieltag"]): zeitraum(r) for _, r in tage.iterrows()},
+                 zurueck="Vorheriger Spieltag", weiter="Nächster Spieltag")
 
     spiele = db.abfrage("""
         SELECT spiel_id, anstoss_zeit, heim, gast, tore_heim, tore_gast, status, sportanlage, platz
@@ -194,6 +200,7 @@ def _verzeichnis(vereine):
     st.title("Vereine")
     st.caption(f"{len(vereine)} Vereine aus {vereine['bezirk'].nunique()} Berliner Bezirken. "
                "Klicke einen Verein in der Liste an, um Mannschaften, Spiele und Kader zu sehen.")
+    st.page_link(ui.SEITEN["karte"], label="Vereine und Plätze auf der Berlin-Karte", icon=":material/map:")
     a, b = st.columns([3, 2])
     suche = a.text_input("Suche", placeholder="Vereinsname", key="verein_suche", icon=":material/search:")
     bezirk = b.selectbox("Bezirk", ["Alle Bezirke"] + sorted(vereine["bezirk"].unique()), key="verein_bezirk")
@@ -292,3 +299,60 @@ def _mannschaft(teilnahme_id: int, staffel: str):
                          "position": "Position", "jahrgang": st.column_config.NumberColumn("Jg.", format="%d"),
                          "einsaetze": "Einsätze", "tore": "Tore", "gelb": "Gelb",
                          "platzverweise": "Platzverw.", "gesperrt": "Gesperrt"})
+
+
+# ------------------------------------------------------------------ Berlin-Karte
+
+def seite_karte():
+    st.title("Vereine und Plätze in Berlin")
+    st.caption("Fahre mit der Maus über einen Bezirk, um seine Vereine und Sportanlagen zu sehen; auf dem Handy "
+               "tippst du ihn an. Ein Klick hält den Bezirk fest, ein Klick auf einen Verein öffnet seine Seite.")
+    vereine = db.abfrage("""
+        SELECT v.verein_id, v.name, b.name AS bezirk, count(t.teilnahme_id) AS mannschaften,
+               (array_agg(s.name ORDER BY s.ebene, s.nummer, t.nummer))[1] AS liga
+        FROM verein v JOIN bezirk b ON b.bezirk_id = v.bezirk_id
+        LEFT JOIN v_teilnahme t ON t.verein_id = v.verein_id
+        LEFT JOIN v_staffel s   ON s.staffel_id = t.staffel_id
+        GROUP BY v.verein_id, v.name, b.name ORDER BY v.name""")
+    anlagen = db.abfrage("""
+        SELECT sa.sportanlage_id, sa.name, b.name AS bezirk, count(p.platz_id) AS plaetze_anzahl,
+               string_agg(p.name || ' (' || p.belag || ')', ', ' ORDER BY p.name) AS plaetze,
+               (SELECT string_agg(DISTINCT v.name, ', ') FROM v_spiel vs JOIN verein v ON v.verein_id = vs.heim_verein_id
+                 WHERE vs.sportanlage_id = sa.sportanlage_id) AS heim
+        FROM sportanlage sa JOIN bezirk b ON b.bezirk_id = sa.bezirk_id
+        LEFT JOIN platz p ON p.sportanlage_id = sa.sportanlage_id
+        GROUP BY sa.sportanlage_id, sa.name, b.name ORDER BY sa.name""")
+    bezirke = {}
+    for name in db.abfrage("SELECT name FROM bezirk ORDER BY name")["name"]:
+        v = vereine[vereine["bezirk"] == name]
+        a = anlagen[anlagen["bezirk"] == name]
+        bezirke[name] = {
+            "vereine": [{"id": int(r["verein_id"]), "name": r["name"], "liga": r["liga"],
+                         "mannschaften": int(r["mannschaften"])} for _, r in v.iterrows()],
+            "anlagen": [{"name": r["name"], "plaetze": r["plaetze"], "heim": r["heim"]} for _, r in a.iterrows()],
+            "zahlen": {"vereine": len(v), "mannschaften": int(v["mannschaften"].sum()), "anlagen": len(a),
+                       "plaetze": int(a["plaetze_anzahl"].sum())}}
+    gesamt = {"vereine": len(vereine), "anlagen": len(anlagen), "plaetze": int(anlagen["plaetze_anzahl"].sum()),
+              "bezirke": len(bezirke)}
+
+    verein_id = komponenten.berlin_karte(bezirke, gesamt)
+    if verein_id:
+        _verein_setzen(int(verein_id))
+        st.switch_page(ui.SEITEN["vereine"])
+    st.caption("Bezirksgrenzen: Amt für Statistik Berlin-Brandenburg, aufbereitet von der Berliner Morgenpost, "
+               "Lizenz CC BY.")
+    ui.technik(
+        "Der Bezirk verbindet Vereine und Sportanlagen",
+        "`verein` und `sportanlage` verweisen beide auf `bezirk`. Die App zählt je Bezirk Vereine, Mannschaften, "
+        "Anlagen und Plätze und gibt das Ergebnis an die Karte weiter. Die Grenzen der Bezirke stehen nicht in "
+        "der Datenbank, sondern in `daten/berlin_bezirke.json`; verknüpft wird über den Bezirksnamen. "
+        "Welche Vereine auf einer Anlage spielen, ergibt sich aus den Heimspielen in `v_spiel`. Um einzelne "
+        "Plätze als Punkte auf der Karte zu zeigen, bräuchte `sportanlage` Koordinaten "
+        "(Vorschlag in DB_ERWEITERUNG.md).",
+        "SELECT b.name AS bezirk, count(DISTINCT v.verein_id) AS vereine,\n"
+        "       count(DISTINCT sa.sportanlage_id) AS anlagen, count(DISTINCT p.platz_id) AS plaetze\n"
+        "FROM bezirk b\n"
+        "LEFT JOIN verein v       ON v.bezirk_id = b.bezirk_id\n"
+        "LEFT JOIN sportanlage sa ON sa.bezirk_id = b.bezirk_id\n"
+        "LEFT JOIN platz p        ON p.sportanlage_id = sa.sportanlage_id\n"
+        "GROUP BY b.name;")
