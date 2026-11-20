@@ -1,8 +1,6 @@
 """ZLMV – Berliner Amateurfußball. Einstieg und Navigation.
 
 Start:  streamlit run app.py
-Voraussetzung: sql/views.sql ist einmal in der Datenbank ausgeführt, DB_URI steht in .streamlit/secrets.toml.
-Wer welche Seiten sieht, entscheidet die Rolle des angemeldeten Kontos (benutzer.toml, siehe auth.py).
 """
 
 import importlib
