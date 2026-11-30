@@ -1,4 +1,8 @@
-"""Öffentliche Seiten: Spieltag, Tabelle, Spielbericht, Vereine."""
+"""Öffentliche Seiten: Spieltag, Tabelle, Spielbericht, Berlin-Karte.
+
+Tabelle, Torjäger und Fairplay-Tabelle einer Staffel sind eigene Funktionen, weil das Vereinsprofil
+(seiten/profil.py) sie für die Wettbewerbe einer Mannschaft ebenfalls zeigt.
+"""
 
 from html import escape
 
@@ -67,59 +71,91 @@ def seite_spieltag():
         st.subheader("Tabelle")
         tabelle = db.abfrage("SELECT * FROM v_tabelle WHERE staffel_id = %s ORDER BY platz, mannschaft",
                              (staffel_id,))
-        st.markdown(ui.tabelle_html(tabelle, kompakt=True), unsafe_allow_html=True)
+        auf, ab = ui.zonen(staffel_id)
+        st.markdown(ui.tabelle_html(tabelle, kompakt=True, aufsteiger=auf, absteiger=ab), unsafe_allow_html=True)
+        if auf or ab:
+            st.caption(ui.zonen_text(auf, ab))
         st.page_link(ui.SEITEN["tabelle"], label="Ganze Tabelle und Torjäger", icon=":material/table:")
 
 
 # ------------------------------------------------------------------ Tabelle, Torjäger, Fairplay
 
-def seite_tabelle():
-    staffel_id = ui.staffel_waehler()
-    st.title(ui.staffel_name(staffel_id))
-    reiter = st.tabs(["Tabelle", "Torjäger", "Fairplay"])
+def liga_tabelle(staffel_id: int, markiert: int | None = None):
+    """Tabelle einer Staffel mit Auf- und Abstiegszone; `markiert` hebt eine Mannschaft hervor."""
+    df = db.abfrage("SELECT * FROM v_tabelle WHERE staffel_id = %s ORDER BY platz, mannschaft", (staffel_id,))
+    auf, ab = ui.zonen(staffel_id)
+    st.markdown(ui.tabelle_html(df, aufsteiger=auf, absteiger=ab, markiert=markiert), unsafe_allow_html=True)
+    abzug = df[df["punkteabzug"] > 0]
+    hinweise = [f"* {r['mannschaft']}: {r['punkteabzug']} Punkte Abzug" for _, r in abzug.iterrows()]
+    zonen = ui.zonen_text(auf, ab)
+    st.caption((zonen + ". " if zonen else "") + "Form: die letzten fünf Spiele, das jüngste zuerst. "
+               + " ".join(hinweise))
 
-    with reiter[0]:
-        df = db.abfrage("SELECT * FROM v_tabelle WHERE staffel_id = %s ORDER BY platz, mannschaft", (staffel_id,))
-        st.markdown(ui.tabelle_html(df), unsafe_allow_html=True)
-        abzug = df[df["punkteabzug"] > 0]
-        hinweise = [f"* {r['mannschaft']}: {r['punkteabzug']} Punkte Abzug" for _, r in abzug.iterrows()]
-        st.caption("Form: die letzten fünf Spiele, das jüngste zuerst. " + " ".join(hinweise))
-        ui.technik(
-            "Die Tabelle wird berechnet, nicht gespeichert",
-            "In `spiel` gibt es keine Ergebnisspalten. Die View `v_spiel` zählt die Tore je Mannschaft aus der "
-            "Tabelle `tor`, `v_tabelle` rechnet daraus Punkte, Tordifferenz und Form und zieht den "
-            "`punkteabzug` aus `staffel_teilnahme` ab. Ein Spiel zählt, sobald der Anstoß vorbei ist und ein "
-            "Spielberichtsbogen vorliegt.",
-            "SELECT platz, mannschaft, spiele, siege, unentschieden, niederlagen, tore, gegentore, punkte, form\n"
-            "FROM v_tabelle WHERE staffel_id = :staffel ORDER BY platz;")
 
-    with reiter[1]:
-        df = db.abfrage("""SELECT platz, spieler, mannschaft, position, tore FROM v_torjaeger
-                           WHERE staffel_id = %s AND platz <= 20 ORDER BY platz, spieler""", (staffel_id,))
-        st.dataframe(df, hide_index=True, width="stretch", column_config={
+def liga_torjaeger(staffel_id: int, quelle: str):
+    """Torjägerliste; ein Klick öffnet das Spielerprofil. `quelle` unterscheidet die Tabellen der Seiten."""
+    df = db.abfrage("""SELECT platz, person_id, spieler, mannschaft, position, tore FROM v_torjaeger
+                       WHERE staffel_id = %s AND platz <= 20 ORDER BY platz, spieler""", (staffel_id,))
+    name = f"torjaeger_{quelle}"
+    st.caption("Klicke einen Spieler an, um sein Profil zu öffnen.")
+    auswahl = st.dataframe(
+        df, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
+        key=f"{ui.schluessel(name)}_{staffel_id}",
+        column_order=["platz", "spieler", "mannschaft", "position", "tore"], column_config={
             "platz": st.column_config.NumberColumn("Pl.", width="small"),
             "spieler": "Spieler", "mannschaft": "Mannschaft", "position": "Position",
             "tore": st.column_config.ProgressColumn("Tore", format="%d", min_value=0,
                                                     max_value=int(df["tore"].max()) if not df.empty else 1)})
+    if auswahl.selection.rows:
+        ui.profil_oeffnen("s", df.iloc[auswahl.selection.rows[0]]["person_id"], name)
 
+
+def liga_fairplay(staffel_id: int, markiert: int | None = None):
+    df = db.abfrage("""
+        SELECT t.teilnahme_id, t.mannschaft,
+               count(*) FILTER (WHERE ka.art = 'Gelb')     AS gelb,
+               count(*) FILTER (WHERE ka.art = 'Gelb-Rot') AS gelb_rot,
+               count(*) FILTER (WHERE ka.art = 'Rot')      AS rot,
+               coalesce(sum(CASE ka.art WHEN 'Gelb' THEN 1 WHEN 'Gelb-Rot' THEN 3 WHEN 'Rot' THEN 5 END), 0) AS punkte
+        FROM v_teilnahme t
+        LEFT JOIN kader k           ON k.teilnahme_id = t.teilnahme_id
+        LEFT JOIN spieltag_kader sk ON sk.kader_id = k.kader_id
+        LEFT JOIN karte ka          ON ka.spieltag_kader_id = sk.spieltag_kader_id
+        WHERE t.staffel_id = %s
+        GROUP BY t.teilnahme_id, t.mannschaft ORDER BY punkte, t.mannschaft""", (staffel_id,))
+    df.insert(0, "platz", df["punkte"].rank(method="min").astype(int))
+    st.caption("Wenige Punkte bedeuten faires Spiel: Gelbe Karte 1, Gelb-Rote Karte 3, Rote Karte 5 Punkte.")
+    ansicht = df.drop(columns="teilnahme_id")
+    if markiert is not None:
+        eigene = df["teilnahme_id"].astype(int) == markiert
+        ansicht = ansicht.style.apply(
+            lambda zeile: ["background-color: #FBF3D5; font-weight: 700" if eigene.iat[zeile.name] else ""
+                           for _ in zeile], axis=1)
+    st.dataframe(ansicht, hide_index=True, width="stretch", column_config={
+        "platz": st.column_config.NumberColumn("Pl.", width="small"), "mannschaft": "Mannschaft",
+        "gelb": "Gelb", "gelb_rot": "Gelb-Rot", "rot": "Rot", "punkte": "Fairplay-Punkte"})
+
+
+def seite_tabelle():
+    staffel_id = ui.staffel_waehler()
+    st.title(ui.staffel_name(staffel_id))
+    reiter = st.tabs(["Tabelle", "Torjäger", "Fairplay-Tabelle"])
+    with reiter[0]:
+        liga_tabelle(staffel_id)
+        ui.technik(
+            "Die Tabelle wird berechnet, nicht gespeichert",
+            "In `spiel` gibt es keine Ergebnisspalten. Die View `v_spiel` zählt die Tore je Mannschaft aus der "
+            "Tabelle `tor`, `v_tabelle` rechnet daraus Punkte, Tordifferenz und Form und zieht den "
+            "`punkteabzug` aus `staffel_teilnahme` ab. Ein Spiel zählt, sobald der Anstoß vorbei ist und beide "
+            "Mannschaften ihre Aufstellung freigegeben haben. Wie viele Plätze oben und unten als Auf- und "
+            "Abstiegszone markiert werden, steht je Staffel in `staffel.aufsteiger` und `staffel.absteiger`.",
+            "SELECT platz, mannschaft, spiele, siege, unentschieden, niederlagen, tore, gegentore, punkte, form\n"
+            "FROM v_tabelle WHERE staffel_id = :staffel ORDER BY platz;\n\n"
+            "SELECT aufsteiger, absteiger FROM staffel WHERE staffel_id = :staffel;")
+    with reiter[1]:
+        liga_torjaeger(staffel_id, "tabelle")
     with reiter[2]:
-        df = db.abfrage("""
-            SELECT t.mannschaft,
-                   count(*) FILTER (WHERE ka.art = 'Gelb')     AS gelb,
-                   count(*) FILTER (WHERE ka.art = 'Gelb-Rot') AS gelb_rot,
-                   count(*) FILTER (WHERE ka.art = 'Rot')      AS rot,
-                   coalesce(sum(CASE ka.art WHEN 'Gelb' THEN 1 WHEN 'Gelb-Rot' THEN 3 WHEN 'Rot' THEN 5 END), 0) AS punkte
-            FROM v_teilnahme t
-            LEFT JOIN kader k           ON k.teilnahme_id = t.teilnahme_id
-            LEFT JOIN spieltag_kader sk ON sk.kader_id = k.kader_id
-            LEFT JOIN karte ka          ON ka.spieltag_kader_id = sk.spieltag_kader_id
-            WHERE t.staffel_id = %s
-            GROUP BY t.mannschaft ORDER BY punkte, t.mannschaft""", (staffel_id,))
-        df.insert(0, "platz", df["punkte"].rank(method="min").astype(int))
-        st.caption("Wenige Punkte bedeuten faires Spiel: Gelbe Karte 1, Gelb-Rote Karte 3, Rote Karte 5 Punkte.")
-        st.dataframe(df, hide_index=True, width="stretch", column_config={
-            "platz": st.column_config.NumberColumn("Pl.", width="small"), "mannschaft": "Mannschaft",
-            "gelb": "Gelb", "gelb_rot": "Gelb-Rot", "rot": "Rot", "punkte": "Fairplay-Punkte"})
+        liga_fairplay(staffel_id)
 
 
 # ------------------------------------------------------------------ Spielbericht
@@ -189,124 +225,17 @@ def seite_spielbericht():
         "hochgezählt.")
 
 
-# ------------------------------------------------------------------ Vereine
-
-def _verein_setzen(verein_id):
-    st.session_state["verein"] = verein_id
-    st.session_state.pop("verein_tabelle", None)
-
-
-def _verzeichnis(vereine):
-    st.title("Vereine")
-    st.caption(f"{len(vereine)} Vereine aus {vereine['bezirk'].nunique()} Berliner Bezirken. "
-               "Klicke einen Verein in der Liste an, um Mannschaften, Spiele und Kader zu sehen.")
-    st.page_link(ui.SEITEN["karte"], label="Vereine und Plätze auf der Berlin-Karte", icon=":material/map:")
-    a, b = st.columns([3, 2])
-    suche = a.text_input("Suche", placeholder="Vereinsname", key="verein_suche", icon=":material/search:")
-    bezirk = b.selectbox("Bezirk", ["Alle Bezirke"] + sorted(vereine["bezirk"].unique()), key="verein_bezirk")
-    df = vereine
-    if suche.strip():
-        df = df[df["name"].str.contains(suche.strip(), case=False, regex=False)]
-    if bezirk != "Alle Bezirke":
-        df = df[df["bezirk"] == bezirk]
-    df = df.reset_index(drop=True)
-    if df.empty:
-        st.info("Kein Verein passt zur Suche.", icon=":material/search_off:")
-        return
-    auswahl = st.dataframe(
-        df[["name", "bezirk", "hoechste", "mannschaften", "gruendungsjahr"]], hide_index=True,
-        width="stretch", height=min(38 + 35 * len(df), 640), on_select="rerun",
-        selection_mode="single-row", key="verein_tabelle",
-        column_config={"name": st.column_config.TextColumn("Verein", width="large"), "bezirk": "Bezirk",
-                       "hoechste": "Erste Mannschaft spielt in", "mannschaften": "Mannschaften",
-                       "gruendungsjahr": st.column_config.NumberColumn("Gegründet", format="%d")})
-    if auswahl.selection.rows:
-        st.session_state["verein"] = int(df.iloc[auswahl.selection.rows[0]]["verein_id"])
-        st.rerun()
-
-
-def seite_vereine():
-    vereine = db.abfrage("""
-        SELECT v.verein_id, v.name, b.name AS bezirk, v.gruendungsjahr, count(t.teilnahme_id) AS mannschaften,
-               (array_agg(s.kurzname ORDER BY s.ebene, s.nummer, t.nummer))[1] AS hoechste
-        FROM verein v JOIN bezirk b ON b.bezirk_id = v.bezirk_id
-        LEFT JOIN v_teilnahme t ON t.verein_id = v.verein_id
-        LEFT JOIN v_staffel s   ON s.staffel_id = t.staffel_id
-        GROUP BY v.verein_id, v.name, b.name, v.gruendungsjahr ORDER BY v.name""")
-    verein_id = st.session_state.get("verein")
-    if verein_id not in set(vereine["verein_id"].astype(int)):
-        _verzeichnis(vereine)
-        return
-
-    v = vereine[vereine["verein_id"] == verein_id].iloc[0]
-    st.button("Alle Vereine", icon=":material/arrow_back:", type="tertiary", on_click=_verein_setzen, args=(None,))
-    st.title(v["name"])
-    gegruendet = f", gegründet {int(v['gruendungsjahr'])}" if pd.notna(v["gruendungsjahr"]) else ""
-    anlagen = db.abfrage("SELECT DISTINCT sportanlage FROM v_spiel WHERE heim_verein_id = %s ORDER BY 1", (verein_id,))
-    st.caption(f"Bezirk {v['bezirk']}{gegruendet}. Heimspiele: {', '.join(anlagen['sportanlage']) or 'keine'}.")
-
-    teams = db.abfrage("""SELECT t.teilnahme_id, t.mannschaft, s.name AS staffel FROM v_teilnahme t
-                          JOIN v_staffel s ON s.staffel_id = t.staffel_id WHERE t.verein_id = %s
-                          ORDER BY t.nummer""", (verein_id,))
-    if teams.empty:
-        st.info("Der Verein hat in dieser Saison keine Mannschaft gemeldet.")
-        return
-    reiter = st.tabs(list(teams["mannschaft"])) if len(teams) > 1 else [st.container()]
-    for (_, team), bereich in zip(teams.iterrows(), reiter):
-        with bereich:
-            _mannschaft(int(team["teilnahme_id"]), team["staffel"])
-
-
-def _mannschaft(teilnahme_id: int, staffel: str):
-    platz = db.abfrage("SELECT * FROM v_tabelle WHERE teilnahme_id = %s", (teilnahme_id,)).iloc[0]
-    a, b, c, d = st.columns(4)
-    a.metric("Platz", f"{platz['platz']}.", help=staffel)
-    b.metric("Punkte", int(platz["punkte"]))
-    c.metric("Tore", f"{platz['tore']}:{platz['gegentore']}")
-    d.metric("Bilanz", f"{platz['siege']}-{platz['unentschieden']}-{platz['niederlagen']}",
-             help="Siege, Unentschieden, Niederlagen")
-    st.caption(staffel)
-
-    spiele, kader = st.columns([2, 3], gap="large")
-    with spiele:
-        st.subheader("Letzte Spiele")
-        letzte = db.abfrage("""SELECT * FROM v_spiel WHERE %s IN (heim_teilnahme_id, gast_teilnahme_id)
-                               AND status = 'gespielt' ORDER BY anstoss_zeit DESC LIMIT 4""", (teilnahme_id,))
-        for _, s in letzte.iterrows():
-            st.markdown(ui.spielzeile(s), unsafe_allow_html=True)
-            st.write("")
-        st.subheader("Nächste Spiele")
-        naechste = db.abfrage("""SELECT * FROM v_spiel WHERE %s IN (heim_teilnahme_id, gast_teilnahme_id)
-                                 AND status IN ('angesetzt', 'aufgestellt') ORDER BY anstoss_zeit LIMIT 3""",
-                              (teilnahme_id,))
-        for _, s in naechste.iterrows():
-            st.markdown(ui.spielzeile(s), unsafe_allow_html=True)
-            st.write("")
-    with kader:
-        st.subheader("Kader")
-        df = db.abfrage("""
-            SELECT s.rueckennummer AS nr, s.spieler, s.position, extract(year FROM s.geburtsdatum)::int AS jahrgang,
-                   s.einsaetze, s.tore, s.gelb, s.gelb_rot + s.rot AS platzverweise,
-                   (SELECT string_agg(a.art || ', noch ' || a.offen
-                                      || CASE WHEN a.offen = 1 THEN ' Spiel' ELSE ' Spiele' END, '; ')
-                      FROM v_sperren_aktuell a WHERE a.kader_id = s.kader_id) AS gesperrt
-            FROM v_spielerstatistik s WHERE s.teilnahme_id = %s
-            ORDER BY CASE s.position WHEN 'Tor' THEN 1 WHEN 'Abwehr' THEN 2 WHEN 'Mittelfeld' THEN 3 ELSE 4 END,
-                     s.rueckennummer""", (teilnahme_id,))
-        st.dataframe(df, hide_index=True, width="stretch", height=min(38 + 35 * len(df), 820),
-                     column_config={
-                         "nr": st.column_config.NumberColumn("Nr.", width="small"), "spieler": "Spieler",
-                         "position": "Position", "jahrgang": st.column_config.NumberColumn("Jg.", format="%d"),
-                         "einsaetze": "Einsätze", "tore": "Tore", "gelb": "Gelb",
-                         "platzverweise": "Platzverw.", "gesperrt": "Gesperrt"})
-
-
 # ------------------------------------------------------------------ Berlin-Karte
+
+def _adresse(r) -> str:
+    return "" if pd.isna(r["strasse"]) else f"{r['strasse']} {int(r['hausnummer'])}, {int(r['plz'])} Berlin"
+
 
 def seite_karte():
     st.title("Vereine und Plätze in Berlin")
     st.caption("Fahre mit der Maus über einen Bezirk, um seine Vereine und Sportanlagen zu sehen; auf dem Handy "
-               "tippst du ihn an. Ein Klick hält den Bezirk fest, ein Klick auf einen Verein öffnet seine Seite.")
+               "tippst du ihn an. Ein Klick hält den Bezirk fest. Die roten Nadeln sind die Heimstadien der Vereine: Überfahren "
+               "oder Antippen zeigt Verein und Adresse. Ein Klick auf einen Verein öffnet sein Profil.")
     vereine = db.abfrage("""
         SELECT v.verein_id, v.name, b.name AS bezirk, count(t.teilnahme_id) AS mannschaften,
                (array_agg(s.name ORDER BY s.ebene, s.nummer, t.nummer))[1] AS liga
@@ -315,10 +244,16 @@ def seite_karte():
         LEFT JOIN v_staffel s   ON s.staffel_id = t.staffel_id
         GROUP BY v.verein_id, v.name, b.name ORDER BY v.name""")
     anlagen = db.abfrage("""
-        SELECT sa.sportanlage_id, sa.name, b.name AS bezirk, count(p.platz_id) AS plaetze_anzahl,
+        SELECT sa.sportanlage_id, sa.name, b.name AS bezirk, sa."straße" AS strasse, sa.hausnummer, sa.plz,
+               sa.breitengrad, sa.laengengrad, count(p.platz_id) AS plaetze_anzahl,
                string_agg(p.name || ' (' || p.belag || ')', ', ' ORDER BY p.name) AS plaetze,
-               (SELECT string_agg(DISTINCT v.name, ', ') FROM v_spiel vs JOIN verein v ON v.verein_id = vs.heim_verein_id
-                 WHERE vs.sportanlage_id = sa.sportanlage_id) AS heim
+               (SELECT string_agg(DISTINCT v.name, ', ') FROM mannschaft m JOIN platz hp ON hp.platz_id = m.heimplatz_id
+                  JOIN verein v ON v.verein_id = m.verein_id
+                 WHERE hp.sportanlage_id = sa.sportanlage_id) AS heim,
+               (SELECT json_agg(DISTINCT jsonb_build_object('id', v.verein_id, 'name', v.name))
+                  FROM mannschaft m JOIN platz hp ON hp.platz_id = m.heimplatz_id
+                  JOIN verein v ON v.verein_id = m.verein_id
+                 WHERE hp.sportanlage_id = sa.sportanlage_id) AS heimvereine
         FROM sportanlage sa JOIN bezirk b ON b.bezirk_id = sa.bezirk_id
         LEFT JOIN platz p ON p.sportanlage_id = sa.sportanlage_id
         GROUP BY sa.sportanlage_id, sa.name, b.name ORDER BY sa.name""")
@@ -329,30 +264,37 @@ def seite_karte():
         bezirke[name] = {
             "vereine": [{"id": int(r["verein_id"]), "name": r["name"], "liga": r["liga"],
                          "mannschaften": int(r["mannschaften"])} for _, r in v.iterrows()],
-            "anlagen": [{"name": r["name"], "plaetze": r["plaetze"], "heim": r["heim"]} for _, r in a.iterrows()],
+            "anlagen": [{"name": r["name"], "adresse": _adresse(r), "plaetze": r["plaetze"], "heim": r["heim"]}
+                        for _, r in a.iterrows()],
             "zahlen": {"vereine": len(v), "mannschaften": int(v["mannschaften"].sum()), "anlagen": len(a),
                        "plaetze": int(a["plaetze_anzahl"].sum())}}
     gesamt = {"vereine": len(vereine), "anlagen": len(anlagen), "plaetze": int(anlagen["plaetze_anzahl"].sum()),
               "bezirke": len(bezirke)}
+    # Stecknadeln nur für Heimstadien: Anlagen mit Koordinaten, denen ein Verein zugeordnet ist
+    nadeln = []
+    for _, r in anlagen[anlagen["breitengrad"].notna() & anlagen["heimvereine"].notna()].iterrows():
+        x, y = komponenten.karten_punkt(r["breitengrad"], r["laengengrad"])
+        nadeln.append({"x": x, "y": y, "name": r["name"], "adresse": _adresse(r), "plaetze": r["plaetze"],
+                       "bezirk": r["bezirk"],
+                       "vereine": sorted(r["heimvereine"] or [], key=lambda v: v["name"])})
 
-    verein_id = komponenten.berlin_karte(bezirke, gesamt)
+    verein_id = komponenten.berlin_karte(bezirke, gesamt, nadeln)
     if verein_id:
-        _verein_setzen(int(verein_id))
-        st.switch_page(ui.SEITEN["vereine"])
+        ui.profil_oeffnen("v", verein_id)
     st.caption("Bezirksgrenzen: Amt für Statistik Berlin-Brandenburg, aufbereitet von der Berliner Morgenpost, "
-               "Lizenz CC BY.")
+               "Lizenz CC BY. Adressen und Lage der Heimstadien sind ausgedacht.")
     ui.technik(
-        "Der Bezirk verbindet Vereine und Sportanlagen",
+        "Bezirke, Spielstätten und Koordinaten",
         "`verein` und `sportanlage` verweisen beide auf `bezirk`. Die App zählt je Bezirk Vereine, Mannschaften, "
         "Anlagen und Plätze und gibt das Ergebnis an die Karte weiter. Die Grenzen der Bezirke stehen nicht in "
-        "der Datenbank, sondern in `daten/berlin_bezirke.json`; verknüpft wird über den Bezirksnamen. "
-        "Welche Vereine auf einer Anlage spielen, ergibt sich aus den Heimspielen in `v_spiel`. Um einzelne "
-        "Plätze als Punkte auf der Karte zu zeigen, bräuchte `sportanlage` Koordinaten "
-        "(Vorschlag in DB_ERWEITERUNG.md).",
-        "SELECT b.name AS bezirk, count(DISTINCT v.verein_id) AS vereine,\n"
-        "       count(DISTINCT sa.sportanlage_id) AS anlagen, count(DISTINCT p.platz_id) AS plaetze\n"
-        "FROM bezirk b\n"
-        "LEFT JOIN verein v       ON v.bezirk_id = b.bezirk_id\n"
-        "LEFT JOIN sportanlage sa ON sa.bezirk_id = b.bezirk_id\n"
-        "LEFT JOIN platz p        ON p.sportanlage_id = sa.sportanlage_id\n"
-        "GROUP BY b.name;")
+        "der Datenbank, sondern in `daten/berlin_bezirke.json`; verknüpft wird über den Bezirksnamen. Jede "
+        "Sportanlage hat Adresse sowie `breitengrad` und `laengengrad`; die App rechnet sie mit derselben "
+        "Projektion wie die Bezirksgrenzen in Punkte der Karte um. Welcher Verein auf einer Anlage spielt, "
+        "ergibt sich aus dem Heimplatz seiner Mannschaften (`mannschaft.heimplatz_id`). Stecknadeln bekommen "
+        "nur diese Heimstadien; die übrigen Anlagen stehen für Verlegungen bereit.",
+        "SELECT sa.name, sa.\"straße\", sa.hausnummer, sa.plz, sa.breitengrad, sa.laengengrad,\n"
+        "       (SELECT string_agg(DISTINCT v.name, ', ') FROM mannschaft m\n"
+        "          JOIN platz hp ON hp.platz_id = m.heimplatz_id\n"
+        "          JOIN verein v ON v.verein_id = m.verein_id\n"
+        "         WHERE hp.sportanlage_id = sa.sportanlage_id) AS vereine\n"
+        "FROM sportanlage sa;")

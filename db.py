@@ -109,6 +109,8 @@ _CONSTRAINTS = {
     "spieltag_kader_spiel_id_kader_id_key": "Der Spieler steht für dieses Spiel schon auf dem Spielberichtsbogen.",
     "spiel_schiedsrichter_pkey": "Diese Person ist für das Spiel schon eingeteilt.",
     "urteil_spielereignis_id_key": "Zu dieser Karte gibt es schon ein Urteil.",
+    "aufstellung_freigabe_pkey": "Diese Aufstellung ist schon freigegeben.",
+    "chk_freigabe_durch": "Freigeben können nur Verein, Staffelleitung oder Verband.",
     # erst nach sql/erweiterung_vorschlag.sql
     "uq_spiel_rolle": "Diese Rolle ist in diesem Spiel schon besetzt.",
     "chk_rolle": "Erlaubt sind die Rollen Schiedsrichter, Assistent 1 und Assistent 2.",

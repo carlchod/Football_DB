@@ -59,35 +59,52 @@ def _stand_aus_db(kader: pd.DataFrame, merk: dict | None) -> dict:
     return {"formation": formation, "start": komponenten.verteilen(formation, start_ids, gruppe_von), "bank": bank_ids}
 
 
-def seite_aufstellung():
-    st.title("Aufstellung melden")
-    ui.meldung_zeigen()
-    st.caption("Wähle Spiel und Formation, dann setze die Spieler auf ihre Positionen und auf die Ersatzbank. "
-               "Gesperrte Spieler sind rot markiert und lassen sich nicht aufstellen.")
-    _, teilnahme_id = _verein_und_mannschaft()
+def freigabe_text(spiel, teilnahme_id: int) -> str:
+    """„freigegeben am …“ oder „noch nicht freigegeben“ für eine Mannschaft eines Spiels (Zeile aus v_spiel)."""
+    spalte = "heim_freigegeben_am" if int(spiel["heim_teilnahme_id"]) == teilnahme_id else "gast_freigegeben_am"
+    wann = spiel[spalte]
+    return "noch nicht freigegeben" if pd.isna(wann) else f"freigegeben am {wann:%d.%m.%Y um %H:%M} Uhr"
 
-    spiele = db.abfrage("""
-        SELECT * FROM v_spiel
-        WHERE %(t)s IN (heim_teilnahme_id, gast_teilnahme_id)
-          AND (status IN ('angesetzt', 'aufgestellt') OR (status = 'bericht_fehlt'))
-        ORDER BY anstoss_zeit LIMIT 5""", {"t": teilnahme_id})
-    if spiele.empty:
-        st.info("Für diese Mannschaft steht kein Spiel an.")
-        return
 
-    def spieltext(sid):
-        s = spiele[spiele["spiel_id"] == sid].iloc[0]
-        gemeldet = ", gemeldet" if s["status"] == "aufgestellt" else ""
-        return (f"{s['spieltag']}. Spieltag: {s['heim']} gegen {s['gast']}, "
-                f"{ui.datum_kurz(s['anstoss_zeit'])} {ui.uhrzeit(s['anstoss_zeit'])} Uhr{gemeldet}")
-    spiel_id = ui.stabile_auswahl(st.radio, "Spiel", [int(i) for i in spiele["spiel_id"]], spieltext,
-                                  merk=f"auf_spiel_{teilnahme_id}")
+def _bogen_schreiben(cur, spiel_id: int, kader_ids: list[int], start: list[int], bank: list[int]):
+    """Spielberichtsbogen einer Mannschaft auf den neuen Stand bringen.
 
+    Nur die Unterschiede werden geschrieben: Wer bleibt, behält seine Zeile (und damit Tore, Karten und Wechsel),
+    wer nicht mehr dabei ist, wird gelöscht, wer neu ist, eingefügt.
+    """
+    cur.execute("SELECT kader_id, startelf FROM spieltag_kader WHERE spiel_id = %s AND kader_id = ANY(%s)",
+                (spiel_id, kader_ids))
+    vorhanden = dict(cur.fetchall())
+    soll = {k: True for k in start} | {k: False for k in bank}
+    weg = [k for k in vorhanden if k not in soll]
+    if weg:
+        cur.execute("DELETE FROM spieltag_kader WHERE spiel_id = %s AND kader_id = ANY(%s)", (spiel_id, weg))
+    for kader_id, ist_start in soll.items():
+        if kader_id not in vorhanden:
+            cur.execute("INSERT INTO spieltag_kader (startelf, spiel_id, kader_id) VALUES (%s, %s, %s)",
+                        (ist_start, spiel_id, kader_id))
+        elif vorhanden[kader_id] != ist_start:
+            cur.execute("UPDATE spieltag_kader SET startelf = %s WHERE spiel_id = %s AND kader_id = %s",
+                        (ist_start, spiel_id, kader_id))
+
+
+def aufstellung_bearbeiten(spiel_id: int, teilnahme_id: int, durch: str, schluessel: str):
+    """Teambuilder für ein Spiel und eine Mannschaft samt Prüfung und Speichern.
+
+    durch = "verein": Entwurf speichern oder freigeben (vor dem Anstoß).
+    durch = "staffelleitung" oder "verband": nachtragen oder korrigieren; die Freigabe wird in derselben
+    Transaktion zurückgenommen, die Aufstellung geändert und wieder freigegeben.
+    """
     kader = db.abfrage("""
         SELECT k.kader_id, k.rueckennummer AS nr, p.vorname || ' ' || p.nachname AS spieler, p.nachname, sp.position,
                fn_sperrgrund(k.kader_id, %(spiel)s) AS sperre,
                coalesce(sk.startelf, false) AS startelf,
-               (sk.spieltag_kader_id IS NOT NULL AND NOT sk.startelf) AS bank
+               (sk.spieltag_kader_id IS NOT NULL AND NOT sk.startelf) AS bank,
+               (sk.spieltag_kader_id IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM tor t WHERE sk.spieltag_kader_id IN (t.spieltag_kader_id, t.vorlage_spieltag_kader_id)
+                    UNION ALL SELECT 1 FROM karte ka WHERE ka.spieltag_kader_id = sk.spieltag_kader_id
+                    UNION ALL SELECT 1 FROM wechsel w
+                     WHERE sk.spieltag_kader_id IN (w.spieltag_kader_id_raus, w.spieltag_kader_id_rein))) AS hat_ereignis
         FROM kader k
         JOIN person p   ON p.person_id = k.person_id
         JOIN spieler sp ON sp.person_id = k.person_id
@@ -102,7 +119,7 @@ def seite_aufstellung():
     info = kader.set_index(kader["kader_id"].astype(int))
 
     # Formation und Positionen sind nicht in der DB gespeichert; die Sitzung merkt sie sich je Spiel
-    brett_name = f"brett_{spiel_id}_{teilnahme_id}"
+    brett_name = f"brett_{schluessel}_{spiel_id}_{teilnahme_id}"
     merk_name = f"formation_{spiel_id}_{teilnahme_id}"
     an_db = bool(st.session_state.get("sperre_testen", False))
     spieler = [{"id": int(r["kader_id"]), "nr": int(r["nr"]), "name": r["spieler"], "nachname": r["nachname"],
@@ -117,10 +134,10 @@ def seite_aufstellung():
     bank = [int(i) for i in stand.get("bank", []) if int(i) in gueltig]
     torwart = stand["start"][0] if stand.get("start") else None
 
-    a, b, c = st.columns(3)
-    a.metric("Startelf", f"{len(start)} von {STARTELF}")
-    b.metric("Ersatzbank", f"{len(bank)} von höchstens {BANK_MAX}")
-    c.metric("Im Tor", info.at[int(torwart), "spieler"] if torwart is not None else "–")
+    with st.container(horizontal=True, gap="medium"):
+        st.metric("Startelf", f"{len(start)} von {STARTELF}", width="content")
+        st.metric("Ersatzbank", f"{len(bank)} von höchstens {BANK_MAX}", width="content")
+        st.metric("Im Tor", info.at[int(torwart), "spieler"] if torwart is not None else "–", width="content")
 
     probleme = []
     leer = not start and not bank
@@ -135,61 +152,143 @@ def seite_aufstellung():
         probleme.append(f"Auf der Ersatzbank sind höchstens {BANK_MAX} Spieler erlaubt.")
     if len(set(start) | set(bank)) != len(start) + len(bank):
         probleme.append("Ein Spieler steht zweimal auf dem Spielberichtsbogen.")
+    mit_ereignis = [i for i in info.index[info["hat_ereignis"]] if i not in set(start) | set(bank)]
+    if mit_ereignis:
+        probleme.append("Mit Tor, Karte oder Wechsel im Spielbericht und deshalb nicht streichbar: "
+                        + ", ".join(info.at[i, "spieler"] for i in mit_ereignis) + ".")
 
     gesperrt = [i for i in start + bank if pd.notna(info.at[i, "sperre"])]
     with st.expander("Für die Präsentation: Sperrprüfung der Datenbank zeigen"):
         st.toggle("Gesperrte Spieler trotzdem aufstellen und an die Datenbank senden", key="sperre_testen",
-                  help="Dann prüft nur noch der Trigger. Er lehnt Spieler mit laufender Urteilssperre ab.")
+                  help="Dann prüft nur noch der Trigger. Er lehnt Spieler mit laufender Sperre ab.")
     if gesperrt:
         text = "Gesperrt: " + "; ".join(f"{info.at[i, 'spieler']} ({info.at[i, 'sperre']})" for i in gesperrt)
         if an_db:
             st.warning(text + ". Die Meldung geht trotzdem an die Datenbank.", icon=":material/warning:")
         else:
             probleme.append(text + ".")
-
     for p in probleme:
         st.error(p, icon=":material/error:")
 
-    links, rechts = st.columns([1, 1])
-    if links.button("Aufstellung speichern", type="primary", disabled=bool(probleme) or leer, width="stretch"):
-        kader_ids = [int(i) for i in kader["kader_id"]]
-        zeilen = [(True, i) for i in start] + [(False, i) for i in bank]
+    kader_ids = [int(i) for i in kader["kader_id"]]
+    gesperrt_zum_speichern = bool(probleme) or leer
 
-        def speichern(cur):
-            cur.execute("DELETE FROM spieltag_kader WHERE spiel_id = %s AND kader_id = ANY(%s)", (spiel_id, kader_ids))
-            for ist_start, kader_id in zeilen:
-                cur.execute("INSERT INTO spieltag_kader (startelf, spiel_id, kader_id) VALUES (%s, %s, %s)",
-                            (ist_start, spiel_id, kader_id))
-        ok, fehler = db.transaktion(speichern)
-        if ok:
-            st.session_state[merk_name] = {"formation": stand["formation"], "start": stand["start"], "bank": bank}
-            ui.melden(f"Aufstellung im {stand['formation']} gespeichert: {len(start)} Spieler in der Startelf, "
-                      f"{len(bank)} auf der Bank.", brett_name)
-        else:
-            db.fehler_anzeigen(fehler, "Aufstellung nicht gespeichert")
-    if vorher_gemeldet and rechts.button("Meldung zurückziehen", width="stretch"):
-        ok, fehler = db.transaktion(lambda cur: cur.execute(
-            "DELETE FROM spieltag_kader WHERE spiel_id = %s AND kader_id = ANY(%s)",
-            (spiel_id, [int(i) for i in kader["kader_id"]])))
-        if ok:
-            st.session_state.pop(merk_name, None)
-            ui.melden("Meldung zurückgezogen.", brett_name)
-        else:
-            db.fehler_anzeigen(fehler, "Meldung nicht zurückgezogen")
+    def merken():
+        st.session_state[merk_name] = {"formation": stand["formation"], "start": stand["start"], "bank": bank}
+
+    if durch == "verein":
+        links, mitte, rechts = st.columns(3)
+        if links.button("Aufstellung freigeben", type="primary", disabled=gesperrt_zum_speichern, width="stretch",
+                        icon=":material/lock:", help="Danach ist die Aufstellung gesperrt. Das Spiel kann beginnen, "
+                                                     "sobald auch der Gegner freigegeben hat."):
+            def freigeben(cur):
+                _bogen_schreiben(cur, spiel_id, kader_ids, start, bank)
+                cur.execute("INSERT INTO aufstellung_freigabe (spiel_id, teilnahme_id) VALUES (%s, %s)",
+                            (spiel_id, teilnahme_id))
+            ok, fehler = db.transaktion(freigeben)
+            if ok:
+                merken()
+                ui.melden(f"Aufstellung im {stand['formation']} freigegeben: {len(start)} Spieler in der Startelf, "
+                          f"{len(bank)} auf der Bank. Ändern kann sie jetzt nur noch die Staffelleitung.", brett_name)
+            else:
+                db.fehler_anzeigen(fehler, "Aufstellung nicht freigegeben")
+        if mitte.button("Als Entwurf speichern", disabled=gesperrt_zum_speichern, width="stretch",
+                        icon=":material/save:"):
+            ok, fehler = db.transaktion(lambda cur: _bogen_schreiben(cur, spiel_id, kader_ids, start, bank))
+            if ok:
+                merken()
+                ui.melden(f"Entwurf im {stand['formation']} gespeichert. Freigegeben ist die Aufstellung noch nicht.",
+                          brett_name)
+            else:
+                db.fehler_anzeigen(fehler, "Entwurf nicht gespeichert")
+        if vorher_gemeldet and rechts.button("Entwurf löschen", width="stretch", icon=":material/delete:"):
+            ok, fehler = db.transaktion(lambda cur: cur.execute(
+                "DELETE FROM spieltag_kader WHERE spiel_id = %s AND kader_id = ANY(%s)", (spiel_id, kader_ids)))
+            if ok:
+                st.session_state.pop(merk_name, None)
+                ui.melden("Entwurf gelöscht.", brett_name)
+            else:
+                db.fehler_anzeigen(fehler, "Entwurf nicht gelöscht")
+    else:
+        if st.button("Aufstellung nachtragen und freigeben", type="primary", disabled=gesperrt_zum_speichern,
+                     icon=":material/lock:"):
+            def nachtragen(cur):
+                cur.execute("DELETE FROM aufstellung_freigabe WHERE spiel_id = %s AND teilnahme_id = %s",
+                            (spiel_id, teilnahme_id))
+                _bogen_schreiben(cur, spiel_id, kader_ids, start, bank)
+                cur.execute("INSERT INTO aufstellung_freigabe (spiel_id, teilnahme_id, freigegeben_durch) "
+                            "VALUES (%s, %s, %s)", (spiel_id, teilnahme_id, durch))
+            ok, fehler = db.transaktion(nachtragen)
+            if ok:
+                merken()
+                st.session_state.pop(f"korrigieren_{spiel_id}_{teilnahme_id}", None)
+                ui.melden(f"Aufstellung nachgetragen und freigegeben: {len(start)} Spieler in der Startelf, "
+                          f"{len(bank)} auf der Bank.", brett_name)
+            else:
+                db.fehler_anzeigen(fehler, "Aufstellung nicht nachgetragen")
+
+
+def seite_aufstellung():
+    st.title("Aufstellung melden")
+    ui.meldung_zeigen()
+    st.caption("Wähle Spiel und Formation, setze die Spieler auf ihre Positionen und auf die Ersatzbank und gib die "
+               "Aufstellung frei. Das Spiel kann erst beginnen, wenn beide Mannschaften freigegeben haben. "
+               "Gesperrte Spieler sind rot markiert und lassen sich nicht aufstellen.")
+    _, teilnahme_id = _verein_und_mannschaft()
+    jetzt = db.jetzt()
+
+    offen = db.wert("""SELECT count(*) FROM v_spiel
+                       WHERE %(t)s IN (heim_teilnahme_id, gast_teilnahme_id) AND anstoss_zeit <= %(jetzt)s
+                         AND CASE WHEN heim_teilnahme_id = %(t)s THEN heim_freigegeben_am
+                                  ELSE gast_freigegeben_am END IS NULL""", {"t": teilnahme_id, "jetzt": jetzt})
+    spiele = db.abfrage("""
+        SELECT * FROM v_spiel WHERE %(t)s IN (heim_teilnahme_id, gast_teilnahme_id) AND anstoss_zeit > %(jetzt)s
+        ORDER BY anstoss_zeit, spieltag""", {"t": teilnahme_id, "jetzt": jetzt})
+    if offen:
+        st.info(f"{ui.spiele_wort(int(offen))} dieser Mannschaft liegen schon hinter uns, ohne dass ihre "
+                "Aufstellung freigegeben wurde. Nach dem Anstoß kann nur noch die Staffelleitung eine Aufstellung "
+                "nachtragen.", icon=":material/history:")
+    if spiele.empty:
+        st.info("Für diese Mannschaft steht kein Spiel an.")
+        return
+
+    def spieltext(sid):
+        s = spiele[spiele["spiel_id"] == sid].iloc[0]
+        eigene = freigabe_text(s, teilnahme_id)
+        return (f"{s['spieltag']}. Spieltag: {s['heim']} gegen {s['gast']}, "
+                f"{ui.datum_kurz(s['anstoss_zeit'])}{s['anstoss_zeit']:%Y}, {ui.uhrzeit(s['anstoss_zeit'])} Uhr"
+                + (", freigegeben" if eigene.startswith("freigegeben") else ""))
+    # Alle kommenden Spiele nach Datum in einer Auswahlliste; vorausgewählt ist das nächste Spiel
+    spiel_id = ui.stabile_auswahl(st.selectbox, f"Spiel ({ui.spiele_wort(len(spiele))} stehen noch an, nach Datum)",
+                                  [int(i) for i in spiele["spiel_id"]], spieltext, merk=f"auf_spiel_{teilnahme_id}")
+    spiel = spiele[spiele["spiel_id"] == spiel_id].iloc[0]
+    gegner_id = int(spiel["gast_teilnahme_id"] if int(spiel["heim_teilnahme_id"]) == teilnahme_id
+                    else spiel["heim_teilnahme_id"])
+    gegner = spiel["gast"] if gegner_id == int(spiel["gast_teilnahme_id"]) else spiel["heim"]
+    eigene = freigabe_text(spiel, teilnahme_id)
+    st.caption(f"Eigene Aufstellung: {eigene}. {gegner}: {freigabe_text(spiel, gegner_id)}.")
+
+    if eigene.startswith("freigegeben"):
+        bogen, ereignisse = ui.spielbericht_daten(spiel_id)
+        st.success(f"Die Aufstellung ist {eigene} und damit gesperrt. Ändern kann sie nur noch die "
+                   "Staffelleitung.", icon=":material/lock:")
+        st.markdown(ui.aufstellung_html(bogen, ereignisse, teilnahme_id), unsafe_allow_html=True)
+    else:
+        aufstellung_bearbeiten(spiel_id, teilnahme_id, "verein", "verein")
 
     ui.technik(
-        "Trigger blockiere_gesperrte_spieler",
+        "Freigabe und Trigger",
         "Der Teambuilder läuft im Browser und schickt nach jeder Änderung die Startelf und die Bank an die App. "
-        "Beim Speichern schreibt die App jede Zeile in `spieltag_kader`; die Formation und die Positionen "
-        "speichert sie nicht, weil das Schema dafür keine Spalten hat. Vor jedem Einfügen prüft der Trigger, "
-        "ob es zu einer Karte des Spielers aus einem früheren Spiel ein Urteil gibt, dessen Sperre noch nicht "
-        "abgesessen ist. Dann bricht die ganze Transaktion ab. Die rote Markierung kommt aus der Funktion "
-        "`fn_sperrgrund`, die zusätzlich Gelb-Rot, die fünfte Gelbe Karte und offene Verfahren kennt. Diese "
-        "Sperren prüft der Trigger bisher nicht.",
-        "SELECT kader_id, fn_sperrgrund(kader_id, :spiel) FROM kader WHERE teilnahme_id = :mannschaft;\n\n"
-        "-- Speichern in einer Transaktion\n"
-        "DELETE FROM spieltag_kader WHERE spiel_id = :spiel AND kader_id = ANY(:kader);\n"
-        "INSERT INTO spieltag_kader (startelf, spiel_id, kader_id) VALUES (:startelf, :spiel, :kader_id);")
+        "Beim Speichern schreibt die App die Zeilen in `spieltag_kader`; die Formation speichert sie nicht, weil "
+        "das Schema dafür keine Spalten hat. Vor jedem Einfügen prüfen die Trigger `blockiere_gesperrte_spieler` "
+        "(Sperre aus `fn_sperrgrund`) und `pruefe_spielberechtigung` (gültiger Pass). Die Freigabe ist eine Zeile "
+        "in `aufstellung_freigabe`: Der Trigger `pruefe_freigabe` verlangt genau 11 Spieler in der Startelf und "
+        "höchstens 7 auf der Bank und lässt Vereine nur vor dem Anstoß freigeben. Danach sperrt "
+        "`sperre_freigegebene_aufstellung` jede Änderung an dieser Aufstellung, und erst wenn beide Mannschaften "
+        "freigegeben haben, nimmt `spielereignis` Tore, Karten und Wechsel an.",
+        "-- Freigeben in einer Transaktion\n"
+        "INSERT INTO spieltag_kader (startelf, spiel_id, kader_id) VALUES (:startelf, :spiel, :kader_id);\n"
+        "INSERT INTO aufstellung_freigabe (spiel_id, teilnahme_id) VALUES (:spiel, :mannschaft);")
 
 
 # ------------------------------------------------------------------ Spielerpässe des eigenen Vereins

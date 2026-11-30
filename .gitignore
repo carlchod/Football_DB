@@ -1,2 +1,4 @@
 load_testdata.py
 02_testdaten.sql
+TestDataGenerator/upload.py
+sql/*

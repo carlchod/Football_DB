@@ -1,13 +1,15 @@
-"""Seiten für die Staffelleitung: Spielbericht erfassen, Spiel verlegen, Schiedsrichter einteilen."""
+"""Seiten für die Staffelleitung: Spielbericht erfassen, Aufstellung nachtragen, Spiel verlegen, Schiedsrichter einteilen."""
 
 import datetime as dt
 from html import escape
 
+import pandas as pd
 import streamlit as st
 
 import auth
 import db
 import ui
+from seiten import verein
 
 # Kurzname für die Auswahl -> (Subtyp-Tabelle, Kartenart, Name in Meldungen)
 ARTEN = {"Tor": ("tor", None, "Tor"), "Gelb": ("karte", "Gelb", "Gelbe Karte"),
@@ -42,17 +44,26 @@ def seite_bericht_erfassen():
     ui.meldung_zeigen()
     staffel_id = ui.staffel_waehler(erlaubt=auth.staffeln())
 
-    fehlend = db.abfrage("""SELECT spieltag, heim, gast, anstoss_zeit FROM v_spiel
-                            WHERE staffel_id = %s AND status = 'bericht_fehlt' ORDER BY anstoss_zeit""", (staffel_id,))
+    fehlend = db.abfrage("""SELECT spieltag, heim, gast, anstoss_zeit,
+                                   heim_freigegeben_am IS NOT NULL AS heim_frei,
+                                   gast_freigegeben_am IS NOT NULL AS gast_frei
+                            FROM v_spiel WHERE staffel_id = %s AND status = 'bericht_fehlt'
+                            ORDER BY anstoss_zeit""", (staffel_id,))
     if not fehlend.empty:
-        st.warning(f"{len(fehlend)} Spiele ohne Spielbericht. Melde zuerst die Aufstellungen.",
-                   icon=":material/assignment_late:")
-        st.dataframe(fehlend, hide_index=True, column_config={
-            "spieltag": "Spieltag", "heim": "Heim", "gast": "Gast",
-            "anstoss_zeit": st.column_config.DatetimeColumn("Anstoß", format="DD.MM.YYYY HH:mm")})
+        with st.expander(f"{ui.spiele_wort(len(fehlend))} ohne vollständigen Spielbericht: Es fehlt mindestens "
+                         "eine freigegebene Aufstellung", icon=":material/assignment_late:"):
+            st.caption("Ein Spiel beginnt erst, wenn beide Aufstellungen freigegeben sind. Fehlende Aufstellungen "
+                       "trägst du unter „Aufstellung nachtragen“ nach.")
+            st.page_link(ui.SEITEN["nachtragen"], label="Aufstellung nachtragen", icon=":material/playlist_add:")
+            st.dataframe(fehlend, hide_index=True, column_config={
+                "spieltag": "Spieltag", "heim": "Heim", "gast": "Gast",
+                "anstoss_zeit": st.column_config.DatetimeColumn("Anstoß", format="DD.MM.YYYY HH:mm"),
+                "heim_frei": st.column_config.CheckboxColumn("Heim freigegeben"),
+                "gast_frei": st.column_config.CheckboxColumn("Gast freigegeben")})
 
     spiel_id, spiel = _spielauswahl(staffel_id, "status = 'gespielt'", f"erfassen_{staffel_id}", absteigend=True,
-                                    leer="In dieser Staffel gibt es noch kein Spiel mit Aufstellung.")
+                                    leer="In dieser Staffel gibt es noch kein Spiel, in dem beide Aufstellungen "
+                                         "freigegeben sind.")
     if spiel_id is None:
         return
     bogen, ereignisse = ui.spielbericht_daten(spiel_id)
@@ -82,6 +93,8 @@ def seite_bericht_erfassen():
 
     with eingabe:
         st.subheader("Ereignis eintragen")
+        st.caption("Auch nach dem Spiel: Ein vergessenes Tor, eine Karte oder ein Wechsel lässt sich mit der "
+                   "richtigen Minute nachtragen.")
         art = st.pills("Was ist passiert?", list(ARTEN), default="Tor", key="ereignis_art")
         art = art or "Tor"
         teams = {int(spiel["heim_teilnahme_id"]): spiel["heim"], int(spiel["gast_teilnahme_id"]): spiel["gast"]}
@@ -139,9 +152,79 @@ def seite_bericht_erfassen():
         "Ein Tor wird als Zeile in `spielereignis` (Spiel, Minute) angelegt; mit der zurückgegebenen ID entsteht "
         "die Zeile im Subtyp `tor`, `karte` oder `wechsel`. Beides passiert in einer Transaktion. Das Ergebnis in "
         "der Tabelle ändert sich sofort, weil es aus den Toren berechnet wird. Die Auswahl zeigt nur Spieler, die "
-        "laut Spielberichtsbogen zur gewählten Minute auf dem Platz stehen.",
+        "laut Spielberichtsbogen zur gewählten Minute auf dem Platz stehen. Der Trigger `pruefe_ereignis_zeit` "
+        "nimmt Ereignisse erst an, wenn das Spiel angepfiffen ist und beide Aufstellungen freigegeben sind.",
         "INSERT INTO spielereignis (minute, spiel_id) VALUES (:minute, :spiel) RETURNING spielereignis_id;\n"
         "INSERT INTO tor (spielereignis_id, spieltag_kader_id) VALUES (:neue_id, :spieler);")
+
+
+# ------------------------------------------------------------------ Aufstellung nachtragen
+
+def seite_nachtragen():
+    st.title("Aufstellung nachtragen")
+    ui.meldung_zeigen()
+    st.caption("Für Spiele, deren Anstoß vorbei ist: fehlende Aufstellungen nachtragen oder freigegebene "
+               "korrigieren. Die Datenbank vermerkt, dass die Freigabe nachgetragen wurde und von wem.")
+    staffel_id = ui.staffel_waehler(erlaubt=auth.staffeln())
+    fehlend = db.abfrage("SELECT spiel_id FROM v_spiel WHERE staffel_id = %s AND status = 'bericht_fehlt'",
+                         (staffel_id,))
+    spiel_id, spiel = _spielauswahl(staffel_id, "anstoss_zeit <= (now() AT TIME ZONE 'Europe/Berlin')",
+                                    f"nachtragen_{staffel_id}", absteigend=True,
+                                    markiert=[int(i) for i in fehlend["spiel_id"]], zusatz="Aufstellung fehlt",
+                                    leer="In dieser Staffel ist noch kein Spiel angepfiffen.")
+    if spiel_id is None:
+        return
+    freigaben = db.abfrage("""SELECT teilnahme_id, freigegeben_am, freigegeben_durch FROM aufstellung_freigabe
+                              WHERE spiel_id = %s""", (spiel_id,)).set_index("teilnahme_id")
+    teams = {int(spiel["heim_teilnahme_id"]): spiel["heim"], int(spiel["gast_teilnahme_id"]): spiel["gast"]}
+
+    def team_text(tid):
+        if tid in freigaben.index:
+            f = freigaben.loc[tid]
+            return f"{teams[tid]} (freigegeben, {f['freigegeben_durch']})"
+        return f"{teams[tid]} (fehlt)"
+    standard = next((tid for tid in teams if tid not in freigaben.index), next(iter(teams)))
+    teilnahme_id = ui.stabile_auswahl(st.radio, "Mannschaft", list(teams), team_text, merk=f"nachtragen_team_{spiel_id}",
+                                      standard=standard, horizontal=True)
+
+    if len(freigaben) == 2:
+        st.caption("Beide Aufstellungen sind freigegeben, das Spiel zählt. Vergessene Tore, Karten oder Wechsel "
+                   "trägst du im Spielbericht nach.")
+        if st.button("Ereignisse dieses Spiels nachtragen", icon=":material/edit_note:"):
+            st.session_state[f"erfassen_{staffel_id}"] = spiel_id
+            st.switch_page(ui.SEITEN["erfassen"])
+
+    korrigieren = f"korrigieren_{spiel_id}_{teilnahme_id}"
+    if teilnahme_id in freigaben.index and not st.session_state.get(korrigieren):
+        f = freigaben.loc[teilnahme_id]
+        nachgetragen = "" if f["freigegeben_durch"] == "verein" else f", nachgetragen ({f['freigegeben_durch']})"
+        st.success(f"Freigegeben am {f['freigegeben_am']:%d.%m.%Y um %H:%M} Uhr{nachgetragen}.", icon=":material/lock:")
+        bogen, ereignisse = ui.spielbericht_daten(spiel_id)
+        st.markdown(ui.aufstellung_html(bogen, ereignisse, teilnahme_id), unsafe_allow_html=True)
+        if st.button("Aufstellung korrigieren", icon=":material/edit:"):
+            st.session_state[korrigieren] = True
+            st.rerun()
+    else:
+        if teilnahme_id in freigaben.index:
+            st.info("Beim Speichern wird die Freigabe in derselben Transaktion zurückgenommen, die Aufstellung "
+                    "geändert und wieder freigegeben.", icon=":material/info:")
+        durch = "verband" if auth.rolle() == "Verband" else "staffelleitung"
+        verein.aufstellung_bearbeiten(spiel_id, teilnahme_id, durch, "nachtragen")
+
+    ui.technik(
+        "Nachtragen ohne die Sperre aufzuheben",
+        "Eine freigegebene Aufstellung sperrt der Trigger `sperre_freigegebene_aufstellung`. Zum Korrigieren "
+        "löscht die App in einer Transaktion zuerst die Zeile in `aufstellung_freigabe`, schreibt nur die "
+        "geänderten Zeilen in `spieltag_kader` und legt die Freigabe mit `freigegeben_durch = 'staffelleitung'` "
+        "neu an. Spieler mit Tor, Karte oder Wechsel bleiben auf dem Bogen, weil ihre Ereignisse auf die Zeile "
+        "verweisen. Nach dem Anstoß lässt der Trigger `pruefe_freigabe` Freigaben nur noch von Staffelleitung "
+        "oder Verband zu.",
+        "BEGIN;\n"
+        "DELETE FROM aufstellung_freigabe WHERE spiel_id = :spiel AND teilnahme_id = :mannschaft;\n"
+        "-- geänderte Zeilen in spieltag_kader schreiben\n"
+        "INSERT INTO aufstellung_freigabe (spiel_id, teilnahme_id, freigegeben_durch)\n"
+        "VALUES (:spiel, :mannschaft, 'staffelleitung');\n"
+        "COMMIT;")
 
 
 # ------------------------------------------------------------------ Spiel verlegen

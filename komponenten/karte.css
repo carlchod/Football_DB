@@ -2,6 +2,7 @@
 .zk {
   --rasen: #1E7D4C; --tafel: #163B2E; --kreide: #FFFFFF; --text: #1F2622; --leise: #5E6862;
   --linie: #D9DFDA; --flaeche: #F2F5F2; --hell: #DCEBE2; --mittel: #B9D9C5;
+  --nadel: #C8323C; --nadel-an: #E0A800;
   container-type: inline-size; font-family: "Barlow", sans-serif; color: var(--text); font-size: 1rem;
 }
 .zk-raster { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; align-items: start; }
@@ -11,6 +12,8 @@
 .zk button { font: inherit; color: inherit; cursor: pointer; }
 .zk button:focus-visible, .zk path:focus-visible { outline: 2px solid var(--rasen); outline-offset: 2px; }
 
+/* position: relative, damit das Feld über der Stecknadel an der Karte ausgerichtet wird */
+.zk-karte { position: relative; }
 .zk-karte svg { display: block; width: 100%; height: auto; }
 .zk path { fill: var(--hell); stroke: var(--kreide); stroke-width: 2.5; stroke-linejoin: round;
   vector-effect: non-scaling-stroke; cursor: pointer; transition: fill .12s; outline: none; }
@@ -43,3 +46,31 @@
   padding: .2rem .6rem; font-size: .85rem; white-space: nowrap; }
 .zk-info .loesen:hover { border-color: var(--rasen); color: var(--rasen); }
 .zk-info .leer { padding: .45rem 0; color: var(--leise); font-size: .9rem; }
+
+/* Stecknadeln der Spielstätten */
+.zk g.nadel { cursor: pointer; outline: none; }
+.zk g.nadel path { fill: var(--nadel); stroke: var(--kreide); stroke-width: 1.6; vector-effect: non-scaling-stroke;
+  transition: transform .12s; }
+.zk g.nadel circle { fill: var(--kreide); }
+.zk g.nadel:hover path, .zk g.nadel.an path { fill: var(--nadel-an); transform: scale(1.25); }
+.zk g.nadel:focus-visible path { stroke: var(--tafel); stroke-width: 2.5; }
+
+/* Feld über der Stecknadel */
+.zk-blase { position: absolute; z-index: 2; width: max-content; max-width: min(18rem, 90%);
+  display: flex; flex-direction: column; gap: .15rem; padding: .6rem .75rem .65rem;
+  background: var(--kreide); border: 1px solid var(--linie); border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(22, 59, 46, .18); font-size: .9rem; line-height: 1.35; }
+.zk-blase::after { content: ""; position: absolute; left: var(--spitze, 50%); bottom: -7px; width: 12px; height: 12px;
+  margin-left: -6px; background: var(--kreide); border-right: 1px solid var(--linie); border-bottom: 1px solid var(--linie);
+  transform: rotate(45deg); }
+.zk-blase.unten::after { bottom: auto; top: -7px; transform: rotate(225deg); }
+.zk-blase[hidden] { display: none; }
+.zk-blase .titel { font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-size: 1.15rem; padding-right: 1.2rem; }
+.zk-blase .adresse { color: var(--leise); }
+.zk-blase .etikett { margin-top: .35rem; color: var(--leise); font-size: .8rem; }
+.zk-blase .vereinsliste { display: flex; flex-direction: column; align-items: flex-start; }
+.zk-blase .verein { border: 0; background: none; padding: .1rem 0; color: var(--rasen); font-weight: 600; text-align: left; }
+.zk-blase .verein:hover { text-decoration: underline; }
+.zk-blase .zusatz { color: var(--leise); font-size: .8rem; margin-top: .25rem; }
+.zk-blase .schliessen { position: absolute; top: .2rem; right: .35rem; border: 0; background: none;
+  font-size: 1.25rem; line-height: 1; color: var(--leise); padding: .15rem .3rem; }

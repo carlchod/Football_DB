@@ -46,7 +46,9 @@ def main(quelle: str):
         bezirke.append({"name": name, "pfad": "".join(pfad), "x": round(mitte.x, 1), "y": round(mitte.y, 1)})
 
     ziel = Path(__file__).with_name("berlin_bezirke.json")
-    ziel.write_text(json.dumps({"breite": BREITE, "hoehe": hoehe, "bezirke": bezirke},
+    # Mit der Projektion setzt die App Punkte aus Breiten- und Längengrad (Spielstätten) auf die Karte
+    projektion = {"west": minx, "nord": maxy, "kx": round(kx, 9), "massstab": round(massstab, 6)}
+    ziel.write_text(json.dumps({"breite": BREITE, "hoehe": hoehe, "projektion": projektion, "bezirke": bezirke},
                                ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"{ziel}: {len(bezirke)} Bezirke, {ziel.stat().st_size // 1024} KB, Fläche {BREITE} x {hoehe}")
 

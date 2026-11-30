@@ -115,15 +115,27 @@ def _karte_html() -> str:
     return (f'<div class="zk"><div class="zk-raster"><div class="zk-karte"><svg viewBox="0 0 {_GEO["breite"]} {_GEO["hoehe"]}" '
             f'role="group" aria-label="Karte der Berliner Bezirke">'
             f'<g class="zk-flaechen">{"".join(flaechen)}</g><g class="zk-namen" aria-hidden="true">{"".join(namen)}</g>'
-            f'</svg></div><div class="zk-info" aria-live="polite"></div></div></div>')
+            f'<g class="zk-nadeln"></g></svg><div class="zk-blase" role="dialog" hidden></div></div>'
+            f'<div class="zk-info" aria-live="polite"></div></div></div>')
+
+
+def karten_punkt(breitengrad: float, laengengrad: float) -> tuple[float, float]:
+    """Breiten- und Längengrad in Koordinaten der Kartenzeichnung (dieselbe Projektion wie die Bezirke)."""
+    pr = _GEO["projektion"]
+    x = (float(laengengrad) - pr["west"]) * pr["kx"] * pr["massstab"]
+    y = (pr["nord"] - float(breitengrad)) * pr["massstab"]
+    return round(x, 1), round(y, 1)
 
 
 _karte = st.components.v2.component(
     "zlmv_berlin_karte", html=_karte_html(), css=_lesen("karte.css"), js=_lesen("karte.js"))
 
 
-def berlin_karte(bezirke: dict, gesamt: dict, key: str = "berlin_karte"):
-    """Karte anzeigen. Rückgabe: ID des angeklickten Vereins oder None."""
-    ergebnis = _karte(data=_json_sicher({"bezirke": bezirke, "gesamt": gesamt}), key=key,
+def berlin_karte(bezirke: dict, gesamt: dict, nadeln: list[dict], key: str = "berlin_karte"):
+    """Karte anzeigen. nadeln: Spielstätten mit x, y, name, adresse, plaetze, bezirk, vereine [{id, name}].
+
+    Rückgabe: ID des angeklickten Vereins oder None.
+    """
+    ergebnis = _karte(data=_json_sicher({"bezirke": bezirke, "gesamt": gesamt, "nadeln": nadeln}), key=key,
                       on_verein_change=lambda: None)
     return ergebnis.verein

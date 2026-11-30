@@ -20,6 +20,7 @@ CSS = """
 :root {
   --rasen: #1E7D4C; --tafel: #163B2E; --kreide: #FFFFFF; --text: #1F2622; --leise: #5E6862;
   --linie: #D9DFDA; --flaeche: #F2F5F2; --gelb: #F2C12E; --rot: #C8323C;
+  --aufstieg: #1E7D4C; --abstieg: #B42A34; --aufstieg-hell: #D6EEDD; --abstieg-hell: #F9DEDF;
 }
 /* Anzeigetafel für Ergebnisse */
 .zl-tafel { display: inline-block; min-width: 4.6rem; padding: .1rem .55rem; border-radius: 4px;
@@ -55,7 +56,15 @@ table.zl-tabelle td.mannschaft { text-align: left; font-weight: 600; white-space
 table.zl-tabelle td.punkte { font-weight: 700; }
 table.zl-tabelle.kompakt td.mannschaft { min-width: 0; font-weight: 500; }
 table.zl-tabelle.kompakt td { padding: .32rem .4rem; }
-table.zl-tabelle tr.markiert td { background: #E6F2EA; }
+table.zl-tabelle tr.markiert td { background: #FBF3D5; }
+table.zl-tabelle tr.markiert td.mannschaft { font-weight: 700; }
+/* Auf- und Abstiegszone: farbiger Rand links, dazu ein Pfeil, damit die Farbe nicht allein trägt */
+/* Auf- und Abstiegszone: nur das Feld mit dem Platz ist hell gefärbt, Zahl und Pfeil bleiben gut lesbar */
+table.zl-tabelle td.zone-auf { background: var(--aufstieg-hell); }
+table.zl-tabelle td.zone-ab { background: var(--abstieg-hell); }
+table.zl-tabelle .zl-zone { font-size: .7em; margin-left: .3em; vertical-align: .1em; }
+table.zl-tabelle td.zone-auf .zl-zone { color: var(--aufstieg); }
+table.zl-tabelle td.zone-ab .zl-zone { color: var(--abstieg); }
 .zl-form { display: inline-flex; gap: 3px; }
 .zl-form span { display: inline-block; width: 1.25rem; height: 1.25rem; line-height: 1.25rem; text-align: center;
   font-size: .75rem; font-weight: 700; border-radius: 3px; color: #fff; }
@@ -210,7 +219,7 @@ def tafel(spiel, gross: bool = False) -> str:
     return f'<span class="{klasse} offen">{uhrzeit(spiel["anstoss_zeit"])}</span>'
 
 
-STATUS_TEXT = {"aufgestellt": "Aufstellung gemeldet", "bericht_fehlt": "Spielbericht fehlt",
+STATUS_TEXT = {"aufgestellt": "Aufstellungen freigegeben", "bericht_fehlt": "Spielbericht fehlt",
                # erst nach sql/erweiterung_vorschlag.sql
                "abgesagt": "abgesagt", "abgebrochen": "abgebrochen, Wertung offen"}
 
@@ -233,22 +242,58 @@ def form_chips(form: str) -> str:
     return f'<span class="zl-form">{chips}</span>'
 
 
-def tabelle_html(df: pd.DataFrame, kompakt: bool = False, markiert: int | None = None) -> str:
-    """Ligatabelle als HTML. kompakt: nur Platz, Mannschaft, Spiele, Punkte."""
+def zonen(staffel_id: int) -> tuple[int, int]:
+    """Anzahl der Auf- und Abstiegsplätze einer Staffel (Spalten staffel.aufsteiger und staffel.absteiger)."""
+    df = db.abfrage("SELECT aufsteiger, absteiger FROM staffel WHERE staffel_id = %s", (staffel_id,))
+    return (0, 0) if df.empty else (int(df.at[0, "aufsteiger"]), int(df.at[0, "absteiger"]))
+
+
+def zonen_text(aufsteiger: int, absteiger: int) -> str:
+    teile = []
+    if aufsteiger:
+        teile.append(f"▲ {'Aufstiegsplatz' if aufsteiger == 1 else f'{aufsteiger} Aufstiegsplätze'}")
+    if absteiger:
+        teile.append(f"▼ {'Abstiegsplatz' if absteiger == 1 else f'{absteiger} Abstiegsplätze'}")
+    return ", ".join(teile)
+
+
+def tabelle_html(df: pd.DataFrame, kompakt: bool = False, markiert: int | None = None,
+                 aufsteiger: int = 0, absteiger: int = 0) -> str:
+    """Ligatabelle als HTML. kompakt: nur Platz, Mannschaft, Spiele, Punkte.
+
+    aufsteiger/absteiger: so viele Zeilen oben bzw. unten bekommen die Auf- oder Abstiegsmarke.
+    Vor dem ersten Spieltag (niemand hat gespielt) bleibt die Tabelle ohne Marken.
+    """
+    n = len(df)
+    if df.empty or int(df["spiele"].sum()) == 0:
+        aufsteiger = absteiger = 0
     if kompakt:
         kopf = '<tr><th>Pl.</th><th class="links">Mannschaft</th><th>Pkt.</th></tr>'
     else:
         kopf = ('<tr><th>Pl.</th><th class="links">Mannschaft</th><th>Sp.</th><th>S</th><th>U</th><th>N</th>'
                 '<th>Tore</th><th>Diff.</th><th>Pkt.</th><th class="links">Form</th></tr>')
     zeilen = []
-    for _, r in df.iterrows():
+    for i, (_, r) in enumerate(df.iterrows()):
         name = escape(r["mannschaft"]) + (" *" if r["punkteabzug"] else "")
-        klasse = ' class="markiert"' if markiert is not None and int(r["teilnahme_id"]) == markiert else ""
+        klassen = []
+        if markiert is not None and int(r["teilnahme_id"]) == markiert:
+            klassen.append("markiert")
+        platz = f'{r["platz"]}'
+        platz_klasse = ""
+        if i < aufsteiger:
+            klassen.append("auf")
+            platz_klasse = ' class="zone-auf"'
+            platz += '<span class="zl-zone" title="Aufstiegsplatz" aria-label="Aufstiegsplatz">▲</span>'
+        elif i >= n - absteiger:
+            klassen.append("ab")
+            platz_klasse = ' class="zone-ab"'
+            platz += '<span class="zl-zone" title="Abstiegsplatz" aria-label="Abstiegsplatz">▼</span>'
+        klasse = f' class="{" ".join(klassen)}"' if klassen else ""
         if kompakt:
-            zellen = (f'<td>{r["platz"]}</td><td class="mannschaft">{name}</td>'
+            zellen = (f'<td{platz_klasse}>{platz}</td><td class="mannschaft">{name}</td>'
                       f'<td class="punkte">{r["punkte"]}</td>')
         else:
-            zellen = (f'<td>{r["platz"]}</td><td class="mannschaft">{name}</td><td>{r["spiele"]}</td>'
+            zellen = (f'<td{platz_klasse}>{platz}</td><td class="mannschaft">{name}</td><td>{r["spiele"]}</td>'
                       f'<td>{r["siege"]}</td><td>{r["unentschieden"]}</td><td>{r["niederlagen"]}</td>'
                       f'<td>{r["tore"]}:{r["gegentore"]}</td><td>{tordifferenz(int(r["tordifferenz"]))}</td>'
                       f'<td class="punkte">{r["punkte"]}</td><td class="links">{form_chips(r["form"])}</td>')
@@ -383,6 +428,19 @@ def stabile_auswahl(widget, label, optionen, format_func, merk, standard=None, *
     wert = widget(label, optionen, index=optionen.index(wert), format_func=format_func, **kwargs)
     st.session_state[merk] = wert
     return wert
+
+
+def profil_oeffnen(art: str, ident, tabelle: str | None = None, mannschaft: int | None = None):
+    """Seite „Verein und Spieler“ mit einem Verein (art "v") oder Spieler (art "s") öffnen.
+
+    Die Auswahl geht über einen Zwischenschlüssel, weil das Suchfeld schon angelegt sein kann. Die Tabelle,
+    aus der geklickt wurde, bekommt einen neuen Schlüssel, damit ihre Auswahl beim Zurückkommen nicht
+    sofort wieder hierher springt. `mannschaft` öffnet im Vereinsprofil gleich diese Mannschaft.
+    """
+    st.session_state["_profil_neu"] = (f"{art}:{int(ident)}", mannschaft)
+    if tabelle:
+        st.session_state["_version_" + tabelle] = st.session_state.get("_version_" + tabelle, 0) + 1
+    st.switch_page(SEITEN["profil"])
 
 
 def melden(text: str, *neu_anlegen: str):

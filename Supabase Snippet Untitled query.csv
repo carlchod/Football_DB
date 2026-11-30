@@ -1,0 +1,123 @@
+constraint_name,table_name,definition
+aufstellung_freigabe_pkey,aufstellung_freigabe,"PRIMARY KEY (spiel_id, teilnahme_id)"
+aufstellung_freigabe_spiel_id_fkey,aufstellung_freigabe,FOREIGN KEY (spiel_id) REFERENCES spiel(spiel_id) ON DELETE CASCADE
+aufstellung_freigabe_teilnahme_id_fkey,aufstellung_freigabe,FOREIGN KEY (teilnahme_id) REFERENCES staffel_teilnahme(teilnahme_id)
+chk_freigabe_durch,aufstellung_freigabe,"CHECK (((freigegeben_durch)::text = ANY ((ARRAY['verein'::character varying, 'staffelleitung'::character varying, 'verband'::character varying])::text[])))"
+benutzer_email_key,benutzer,UNIQUE (email)
+benutzer_person_id_fkey,benutzer,FOREIGN KEY (person_id) REFERENCES schiedsrichter(person_id)
+benutzer_pkey,benutzer,PRIMARY KEY (benutzer_id)
+benutzer_rolle_check,benutzer,"CHECK (((rolle)::text = ANY ((ARRAY['verein'::character varying, 'staffelleitung'::character varying, 'sportgericht'::character varying, 'verband'::character varying, 'schiedsrichter'::character varying])::text[])))"
+benutzer_staffel_id_fkey,benutzer,FOREIGN KEY (staffel_id) REFERENCES staffel(staffel_id)
+benutzer_verein_id_fkey,benutzer,FOREIGN KEY (verein_id) REFERENCES verein(verein_id)
+chk_zustaendigkeit,benutzer,CHECK (((((rolle)::text = 'verein'::text) = (verein_id IS NOT NULL)) AND (((rolle)::text = 'staffelleitung'::text) = (staffel_id IS NOT NULL)) AND (((rolle)::text = 'schiedsrichter'::text) = (person_id IS NOT NULL))))
+bezirk_name_key,bezirk,UNIQUE (name)
+bezirk_pkey,bezirk,PRIMARY KEY (bezirk_id)
+kader_person_id_fkey,kader,FOREIGN KEY (person_id) REFERENCES spieler(person_id)
+kader_pkey,kader,PRIMARY KEY (kader_id)
+kader_teilnahme_id_fkey,kader,FOREIGN KEY (teilnahme_id) REFERENCES staffel_teilnahme(teilnahme_id)
+kader_teilnahme_id_person_id_key,kader,"UNIQUE (teilnahme_id, person_id)"
+kader_teilnahme_id_rueckennummer_key,kader,"UNIQUE (teilnahme_id, rueckennummer)"
+karte_art_check,karte,"CHECK (((art)::text = ANY ((ARRAY['Gelb'::character varying, 'Gelb-Rot'::character varying, 'Rot'::character varying])::text[])))"
+karte_pkey,karte,PRIMARY KEY (spielereignis_id)
+karte_spielereignis_id_fkey,karte,FOREIGN KEY (spielereignis_id) REFERENCES spielereignis(spielereignis_id)
+karte_spieltag_kader_id_fkey,karte,FOREIGN KEY (spieltag_kader_id) REFERENCES spieltag_kader(spieltag_kader_id)
+mannschaft_heimplatz_id_fkey,mannschaft,FOREIGN KEY (heimplatz_id) REFERENCES platz(platz_id)
+mannschaft_pkey,mannschaft,PRIMARY KEY (mannschaft_id)
+mannschaft_verein_id_fkey,mannschaft,FOREIGN KEY (verein_id) REFERENCES verein(verein_id)
+mannschaft_funktion_check,mannschaft_funktion,CHECK (((gueltig_bis IS NULL) OR (gueltig_bis >= gueltig_ab)))
+mannschaft_funktion_funktion_check,mannschaft_funktion,"CHECK (((funktion)::text = ANY ((ARRAY['Trainer'::character varying, 'Co-Trainer'::character varying, 'Torwarttrainer'::character varying, 'Betreuer'::character varying, 'Mannschaftsverantwortlicher'::character varying])::text[])))"
+mannschaft_funktion_mannschaft_id_fkey,mannschaft_funktion,FOREIGN KEY (mannschaft_id) REFERENCES mannschaft(mannschaft_id)
+mannschaft_funktion_person_id_fkey,mannschaft_funktion,FOREIGN KEY (person_id) REFERENCES person(person_id)
+mannschaft_funktion_pkey,mannschaft_funktion,"PRIMARY KEY (person_id, mannschaft_id, funktion, gueltig_ab)"
+news_autor_id_fkey,news,FOREIGN KEY (autor_id) REFERENCES benutzer(benutzer_id)
+news_pkey,news,PRIMARY KEY (news_id)
+news_verein_news_id_fkey,news_verein,FOREIGN KEY (news_id) REFERENCES news(news_id) ON DELETE CASCADE
+news_verein_pkey,news_verein,"PRIMARY KEY (news_id, verein_id)"
+news_verein_verein_id_fkey,news_verein,FOREIGN KEY (verein_id) REFERENCES verein(verein_id)
+person_pkey,person,PRIMARY KEY (person_id)
+platz_pkey,platz,PRIMARY KEY (platz_id)
+platz_sportanlage_id_fkey,platz,FOREIGN KEY (sportanlage_id) REFERENCES sportanlage(sportanlage_id)
+check_sainson_daten,saison,CHECK ((ende > beginn))
+saison_pkey,saison,PRIMARY KEY (saison_id)
+schiedsrichter_person_id_fkey,schiedsrichter,FOREIGN KEY (person_id) REFERENCES person(person_id)
+schiedsrichter_pkey,schiedsrichter,PRIMARY KEY (person_id)
+schiedsrichter_stammverein_id_fkey,schiedsrichter,FOREIGN KEY (stammverein_id) REFERENCES verein(verein_id)
+chk_unterschiedliche_teams,spiel,CHECK ((heim_teilnahme_id <> gast_teilnahme_id))
+chk_wertung_vollstaendig,spiel,CHECK (((wertung_heim IS NULL) = (wertung_gast IS NULL)))
+excl_kein_doppel_platz,spiel,"EXCLUDE USING gist (platz_id WITH =, tsrange(anstoss_zeit, (anstoss_zeit + '02:00:00'::interval)) WITH &&) WHERE (((status)::text <> 'abgesagt'::text))"
+spiel_gast_teilnahme_id_fkey,spiel,FOREIGN KEY (gast_teilnahme_id) REFERENCES staffel_teilnahme(teilnahme_id)
+spiel_heim_teilnahme_id_fkey,spiel,FOREIGN KEY (heim_teilnahme_id) REFERENCES staffel_teilnahme(teilnahme_id)
+spiel_pkey,spiel,PRIMARY KEY (spiel_id)
+spiel_platz_id_fkey,spiel,FOREIGN KEY (platz_id) REFERENCES platz(platz_id)
+spiel_spieltag_id_fkey,spiel,FOREIGN KEY (spieltag_id) REFERENCES spieltag(spieltag_id)
+spiel_status_check,spiel,"CHECK (((status)::text = ANY ((ARRAY['geplant'::character varying, 'abgesagt'::character varying, 'abgebrochen'::character varying])::text[])))"
+spiel_wertung_gast_check,spiel,CHECK ((wertung_gast >= 0))
+spiel_wertung_heim_check,spiel,CHECK ((wertung_heim >= 0))
+spiel_zuschauer_check,spiel,CHECK ((zuschauer >= 0))
+chk_rolle,spiel_schiedsrichter,"CHECK (((rolle)::text = ANY ((ARRAY['Schiedsrichter'::character varying, 'Assistent 1'::character varying, 'Assistent 2'::character varying])::text[])))"
+spiel_schiedsrichter_person_id_fkey,spiel_schiedsrichter,FOREIGN KEY (person_id) REFERENCES schiedsrichter(person_id)
+spiel_schiedsrichter_pkey,spiel_schiedsrichter,"PRIMARY KEY (spiel_id, person_id)"
+spiel_schiedsrichter_spiel_id_fkey,spiel_schiedsrichter,FOREIGN KEY (spiel_id) REFERENCES spiel(spiel_id)
+uq_spiel_rolle,spiel_schiedsrichter,"UNIQUE (spiel_id, rolle)"
+spieler_person_id_fkey,spieler,FOREIGN KEY (person_id) REFERENCES person(person_id)
+spieler_pkey,spieler,PRIMARY KEY (person_id)
+spielereignis_minute_check,spielereignis,CHECK (((minute >= 1) AND (minute <= 130)))
+spielereignis_pkey,spielereignis,PRIMARY KEY (spielereignis_id)
+spielereignis_spiel_id_fkey,spielereignis,FOREIGN KEY (spiel_id) REFERENCES spiel(spiel_id)
+check_pass_daten,spielerpass,CHECK ((gueltig_bis >= gueltig_ab))
+chk_spielberechtigt_im_pass,spielerpass,CHECK (((spielberechtigt_ab IS NULL) OR ((spielberechtigt_ab >= gueltig_ab) AND (spielberechtigt_ab <= gueltig_bis))))
+exclude_kein_doppelpass,spielerpass,"EXCLUDE USING gist (person_id WITH =, daterange(gueltig_ab, gueltig_bis, '[]'::text) WITH &&)"
+spielerpass_passnummer_key,spielerpass,UNIQUE (passnummer)
+spielerpass_person_id_fkey,spielerpass,FOREIGN KEY (person_id) REFERENCES person(person_id)
+spielerpass_pkey,spielerpass,PRIMARY KEY (pass_id)
+spielerpass_verein_id_fkey,spielerpass,FOREIGN KEY (verein_id) REFERENCES verein(verein_id)
+spielklasse_altersklasse_check,spielklasse,"CHECK (((altersklasse)::text = ANY ((ARRAY['Herren'::character varying, 'Frauen'::character varying, 'Ü32'::character varying, 'Ü40'::character varying, 'A-Junioren'::character varying, 'B-Junioren'::character varying, 'C-Junioren'::character varying, 'D-Junioren'::character varying, 'E-Junioren'::character varying])::text[])))"
+spielklasse_pkey,spielklasse,PRIMARY KEY (spielklasse_id)
+spieltag_pkey,spieltag,PRIMARY KEY (spieltag_id)
+spieltag_staffel_id_fkey,spieltag,FOREIGN KEY (staffel_id) REFERENCES staffel(staffel_id)
+spieltag_kader_kader_id_fkey,spieltag_kader,FOREIGN KEY (kader_id) REFERENCES kader(kader_id)
+spieltag_kader_pkey,spieltag_kader,PRIMARY KEY (spieltag_kader_id)
+spieltag_kader_spiel_id_fkey,spieltag_kader,FOREIGN KEY (spiel_id) REFERENCES spiel(spiel_id)
+spieltag_kader_spiel_id_kader_id_key,spieltag_kader,"UNIQUE (spiel_id, kader_id)"
+spielverlegung_alter_platz_id_fkey,spielverlegung,FOREIGN KEY (alter_platz_id) REFERENCES platz(platz_id)
+spielverlegung_beantragt_von_fkey,spielverlegung,FOREIGN KEY (beantragt_von) REFERENCES verein(verein_id)
+spielverlegung_check,spielverlegung,CHECK ((((status)::text = 'beantragt'::text) = (entschieden_am IS NULL)))
+spielverlegung_neuer_platz_id_fkey,spielverlegung,FOREIGN KEY (neuer_platz_id) REFERENCES platz(platz_id)
+spielverlegung_pkey,spielverlegung,PRIMARY KEY (verlegung_id)
+spielverlegung_spiel_id_fkey,spielverlegung,FOREIGN KEY (spiel_id) REFERENCES spiel(spiel_id)
+spielverlegung_status_check,spielverlegung,"CHECK (((status)::text = ANY ((ARRAY['beantragt'::character varying, 'genehmigt'::character varying, 'abgelehnt'::character varying])::text[])))"
+sportanlage_bezirk_id_fkey,sportanlage,FOREIGN KEY (bezirk_id) REFERENCES bezirk(bezirk_id)
+sportanlage_pkey,sportanlage,PRIMARY KEY (sportanlage_id)
+sr_abwesenheit_check,sr_abwesenheit,CHECK ((bis >= von))
+sr_abwesenheit_person_id_fkey,sr_abwesenheit,FOREIGN KEY (person_id) REFERENCES schiedsrichter(person_id)
+sr_abwesenheit_pkey,sr_abwesenheit,PRIMARY KEY (abwesenheit_id)
+staffel_absteiger_check,staffel,CHECK ((absteiger >= 0))
+staffel_aufsteiger_check,staffel,CHECK ((aufsteiger >= 0))
+staffel_pkey,staffel,PRIMARY KEY (staffel_id)
+staffel_saison_id_fkey,staffel,FOREIGN KEY (saison_id) REFERENCES saison(saison_id)
+staffel_spielklasse_id_fkey,staffel,FOREIGN KEY (spielklasse_id) REFERENCES spielklasse(spielklasse_id)
+staffel_teilnahme_mannschaft_id_fkey,staffel_teilnahme,FOREIGN KEY (mannschaft_id) REFERENCES mannschaft(mannschaft_id)
+staffel_teilnahme_pkey,staffel_teilnahme,PRIMARY KEY (teilnahme_id)
+staffel_teilnahme_staffel_id_fkey,staffel_teilnahme,FOREIGN KEY (staffel_id) REFERENCES staffel(staffel_id)
+staffel_teilnahme_staffel_id_mannschaft_id_key,staffel_teilnahme,"UNIQUE (staffel_id, mannschaft_id)"
+strafenkatalog_pkey,strafenkatalog,PRIMARY KEY (strafe_id)
+chk_vorlage_nicht_schuetze,tor,CHECK ((vorlage_spieltag_kader_id <> spieltag_kader_id))
+tor_art_check,tor,"CHECK (((art)::text = ANY ((ARRAY['Feldtor'::character varying, 'Kopfball'::character varying, 'Freistoß'::character varying, 'Elfmeter'::character varying, 'Eigentor'::character varying])::text[])))"
+tor_pkey,tor,PRIMARY KEY (spielereignis_id)
+tor_spielereignis_id_fkey,tor,FOREIGN KEY (spielereignis_id) REFERENCES spielereignis(spielereignis_id)
+tor_spieltag_kader_id_fkey,tor,FOREIGN KEY (spieltag_kader_id) REFERENCES spieltag_kader(spieltag_kader_id)
+tor_vorlage_spieltag_kader_id_fkey,tor,FOREIGN KEY (vorlage_spieltag_kader_id) REFERENCES spieltag_kader(spieltag_kader_id)
+urteil_pkey,urteil,PRIMARY KEY (urteil_id)
+urteil_spielereignis_id_fkey,urteil,FOREIGN KEY (spielereignis_id) REFERENCES karte(spielereignis_id)
+urteil_spielereignis_id_key,urteil,UNIQUE (spielereignis_id)
+urteil_strafe_id_fkey,urteil,FOREIGN KEY (strafe_id) REFERENCES strafenkatalog(strafe_id)
+verein_bezirk_id_fkey,verein,FOREIGN KEY (bezirk_id) REFERENCES bezirk(bezirk_id)
+verein_pkey,verein,PRIMARY KEY (verein_id)
+vereinsseite_kontakt_email_check,vereinsseite,CHECK (((kontakt_email)::text ~~ '%_@_%'::text))
+vereinsseite_pkey,vereinsseite,PRIMARY KEY (verein_id)
+vereinsseite_verein_id_fkey,vereinsseite,FOREIGN KEY (verein_id) REFERENCES verein(verein_id)
+chk_wechsel_spieler,wechsel,CHECK ((spieltag_kader_id_raus <> spieltag_kader_id_rein))
+wechsel_pkey,wechsel,PRIMARY KEY (spielereignis_id)
+wechsel_spielereignis_id_fkey,wechsel,FOREIGN KEY (spielereignis_id) REFERENCES spielereignis(spielereignis_id)
+wechsel_spieltag_kader_id_raus_fkey,wechsel,FOREIGN KEY (spieltag_kader_id_raus) REFERENCES spieltag_kader(spieltag_kader_id)
+wechsel_spieltag_kader_id_rein_fkey,wechsel,FOREIGN KEY (spieltag_kader_id_rein) REFERENCES spieltag_kader(spieltag_kader_id)

@@ -75,14 +75,14 @@ def seite_verband():
                                     "plaetze": st.column_config.NumberColumn("Plätze", width="small")})
 
     st.subheader("Datenprüfung")
-    st.caption("Prüft alle Datensätze gegen 25 Regeln: Spielberechtigung, Pässe, Platzbelegung, Schiedsrichter, "
+    st.caption("Prüft alle Datensätze gegen 26 Regeln: Spielberechtigung, Pässe, Platzbelegung, Schiedsrichter, "
                "Spielberichte, Sperren. Jede Zeile zählt die Verstöße.")
     if st.button("Daten jetzt prüfen", icon=":material/fact_check:"):
         with st.spinner("Prüfe …"):
             ergebnis = db.abfrage("SELECT nr, pruefung, verstoesse FROM v_datenpruefung ORDER BY nr")
         summe = int(ergebnis["verstoesse"].sum())
         if summe == 0:
-            st.success("Alle 25 Regeln sind eingehalten.", icon=":material/check_circle:")
+            st.success("Alle 26 Regeln sind eingehalten.", icon=":material/check_circle:")
         else:
             st.error(f"{summe} Verstöße gefunden. Die betroffenen Regeln stehen oben in der Liste.", icon=":material/error:")
         ergebnis["ok"] = ergebnis["verstoesse"] == 0
@@ -93,7 +93,7 @@ def seite_verband():
                                     "pruefung": "Regel", "verstoesse": "Verstöße"})
     ui.technik(
         "View v_datenpruefung",
-        "Jede Regel ist eine Abfrage, die Verstöße zählt; die View fasst alle 25 mit `UNION ALL` zusammen. "
+        "Jede Regel ist eine Abfrage, die Verstöße zählt; die View fasst alle 26 mit `UNION ALL` zusammen. "
         "Einige Regeln erzwingt die Datenbank ohnehin (Constraints, Trigger), andere prüft nur diese View, "
         "zum Beispiel die Neutralität der Schiedsrichter.",
         "SELECT nr, pruefung, verstoesse FROM v_datenpruefung ORDER BY nr;")
