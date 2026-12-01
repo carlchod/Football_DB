@@ -14,11 +14,32 @@ rolle = "Verband"
 anzeigename = "Berliner Fußball-Verband"
 
 [[benutzer]]
+name = "staffelleitung_berlin"
+passwort = "staffel_berlin2026"
+rolle = "Staffelleitung"
+anzeigename = "Staffelleitung Berlin-Liga"
+staffeln = ["Berlin-Liga"]
+
+[[benutzer]]
 name = "staffelleitung"
-passwort = "staffel2026"
+passwort = "staffel_land2026"
 rolle = "Staffelleitung"
 anzeigename = "Staffelleitung Landesliga"
 staffeln = ["Landesliga 1", "Landesliga 2"]
+
+[[benutzer]]
+name = "staffelleitung_bezirk"
+passwort = "staffel_bezirk2026"
+rolle = "Staffelleitung"
+anzeigename = "Staffelleitung Bezirksliga"
+staffeln = ["Bezirksliga 1", "Bezirksliga 2", "Bezirksliga 3"]
+
+[[benutzer]]
+name = "staffelleitung_kreis"
+passwort = "staffel_kreis2026"
+rolle = "Staffelleitung"
+anzeigename = "Staffelleitung Kreisliga"
+staffeln = ["Kreisliga 1", "Kreisliga 2", "Kreisliga 3"]
 
 [[benutzer]]
 name = "sportgericht"
