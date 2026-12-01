@@ -1,9 +1,11 @@
 """Seite „Verein und Spieler“: eine Suche für beide, dazu Vereinsprofil und Spielerprofil.
 
 Vereinsprofil: alle Mannschaften des Vereins; ein Klick auf eine Mannschaft zeigt ihre Spiele, ihre Wettbewerbe
-mit Tabelle, Torjägern und Fairplay-Tabelle und den Kader.
+mit Tabelle, Torjägern und Fairplay-Tabelle, die News des Vereins und den Kader.
 Die Auswahl steht in st.session_state["profil"] als "v:<verein_id>" oder "s:<person_id>".
 """
+
+from html import escape
 
 import pandas as pd
 import streamlit as st
@@ -150,7 +152,7 @@ def _verein(verein_id: int):
     if teams.empty:
         st.info("Der Verein hat in dieser Saison keine Mannschaft gemeldet.")
         return
-    st.caption("Klicke eine Mannschaft an, um ihre Spiele, Wettbewerbe und den Kader zu sehen.")
+    st.caption("Klicke eine Mannschaft an, um ihre Spiele, Wettbewerbe, News und den Kader zu sehen.")
     auswahl = st.dataframe(
         teams, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
         key=f"{ui.schluessel('mannschaften')}_{verein_id}",
@@ -194,11 +196,14 @@ def _mannschaft(verein_id: int, verein: str, team):
         st.metric("Bilanz", f"{stand['siege']}-{stand['unentschieden']}-{stand['niederlagen']}",
                   help="Siege, Unentschieden, Niederlagen", width="content")
 
-    spiele_reiter, wettbewerbe_reiter, kader_reiter = st.tabs(["Spiele", "Wettbewerbe", "Kader"])
+    spiele_reiter, wettbewerbe_reiter, news_reiter, kader_reiter = st.tabs(
+        ["Spiele", "Wettbewerbe", "News", "Kader"])
     with spiele_reiter:
         _spiele(teilnahme_id)
     with wettbewerbe_reiter:
         _wettbewerbe(int(team["mannschaft_id"]), teilnahme_id)
+    with news_reiter:
+        _news(verein_id, verein)
     with kader_reiter:
         _kader(teilnahme_id)
 
@@ -254,6 +259,31 @@ def _wettbewerbe(mannschaft_id: int, teilnahme_id: int):
         oeffentlich.liga_torjaeger(staffel_id, "profil")
     with fairplay:
         oeffentlich.liga_fairplay(staffel_id, markiert=int(gewaehlt))
+
+
+def _news(verein_id: int, verein: str):
+    news = db.abfrage("""SELECT n.titel, n.inhalt, n.veroeffentlicht_am,
+                                (SELECT string_agg(v.name, ', ' ORDER BY v.name) FROM news_verein x
+                                  JOIN verein v ON v.verein_id = x.verein_id
+                                  WHERE x.news_id = n.news_id AND x.verein_id <> %(v)s) AS auch
+                         FROM news n JOIN news_verein nv ON nv.news_id = n.news_id
+                         WHERE nv.verein_id = %(v)s ORDER BY n.veroeffentlicht_am DESC""", {"v": verein_id})
+    if news.empty:
+        st.info(f"Von {verein} gibt es noch keine News.", icon=":material/newspaper:")
+        return
+    for _, n in news.iterrows():
+        with st.container(border=True):
+            st.markdown(f"**{escape(n['titel'])}**")
+            st.markdown(escape(n["inhalt"]))
+            auch = f" Auch bei {n['auch']}." if pd.notna(n["auch"]) else ""
+            st.caption(f"{ui.datum_lang(n['veroeffentlicht_am'])}, {ui.uhrzeit(n['veroeffentlicht_am'])} Uhr.{auch}")
+    ui.technik(
+        "News über eine m:n-Beziehung",
+        "Eine Meldung steht einmal in `news` und kann über `news_verein` mehrere Vereine betreffen, etwa ein "
+        "Derby. Das Vereinsprofil zeigt alle Meldungen, die mit diesem Verein verknüpft sind.",
+        "SELECT n.titel, n.inhalt, n.veroeffentlicht_am\n"
+        "FROM news n JOIN news_verein nv ON nv.news_id = n.news_id\n"
+        "WHERE nv.verein_id = :verein ORDER BY n.veroeffentlicht_am DESC;")
 
 
 def _kader(teilnahme_id: int):
