@@ -27,13 +27,13 @@ rolle = "Sportgericht"
 anzeigename = "Sportgericht"
 
 [[benutzer]]
-name = "blankenburg"
-passwort = "blankenburg2026"
+name = "tasmania"
+passwort = "tasmania2026"
 rolle = "Verein"
-verein = "VfL Blankenburg 46"
+verein = "Tasmania Berlin"
 
 [[benutzer]]
-name = "britz"
-passwort = "britz2026"
+name = "croatia"
+passwort = "croatia2026"
 rolle = "Verein"
-verein = "FC Britz 76"
+verein = "SD Croatia Berlin"
