@@ -98,7 +98,7 @@ def fehlende_views() -> list[str]:
     return [v for v in BENOETIGTE_VIEWS if v not in vorhanden]
 
 
-# Constraint-Namen aus 01_schema.sql -> Erklärung für Nutzer
+# -> Erklärung für Nutzer
 _CONSTRAINTS = {
     "excl_kein_doppel_platz": "Der Platz ist zu dieser Zeit schon belegt. Jedes Spiel belegt seinen Platz zwei Stunden lang.",
     "exclude_kein_doppelpass": "Der Spieler hat in diesem Zeitraum schon einen gültigen Pass. Pässe dürfen sich nicht überschneiden.",
@@ -111,7 +111,6 @@ _CONSTRAINTS = {
     "urteil_spielereignis_id_key": "Zu dieser Karte gibt es schon ein Urteil.",
     "aufstellung_freigabe_pkey": "Diese Aufstellung ist schon freigegeben.",
     "chk_freigabe_durch": "Freigeben können nur Verein, Staffelleitung oder Verband.",
-    # erst nach sql/erweiterung_vorschlag.sql
     "uq_spiel_rolle": "Diese Rolle ist in diesem Spiel schon besetzt.",
     "chk_rolle": "Erlaubt sind die Rollen Schiedsrichter, Assistent 1 und Assistent 2.",
     "chk_wertung_vollstaendig": "Eine Wertung braucht Tore für beide Mannschaften.",

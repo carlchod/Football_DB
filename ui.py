@@ -458,7 +458,8 @@ def meldung_zeigen():
 
 def technik(titel: str, text: str, sql: str | None = None):
     """Aufklappbarer Bereich für die Präsentation: was die Datenbank an dieser Stelle tut."""
-    with st.expander(f"Technik dahinter: {titel}", icon=":material/database:"):
-        st.markdown(text)
-        if sql:
-            st.code(sql.strip(), language="sql")
+    #with st.expander(f"Technik dahinter: {titel}", icon=":material/database:"):
+    #    st.markdown(text)
+    #    if sql:
+    #        st.code(sql.strip(), language="sql")
+    pass
