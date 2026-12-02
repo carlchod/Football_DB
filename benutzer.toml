@@ -33,6 +33,12 @@ rolle = "Verein"
 verein = "Tasmania Berlin"
 
 [[benutzer]]
+name = "hertha"
+passwort = "hertha2026"
+rolle = "Verein"
+verein = "Hertha 03 Zehlendorf"
+
+[[benutzer]]
 name = "croatia"
 passwort = "croatia2026"
 rolle = "Verein"
