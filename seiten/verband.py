@@ -1,10 +1,9 @@
-"""Verband: Kennzahlen der Saison und Datenprüfung."""
+"""Verband: Kennzahlen der Saison."""
 
 import altair as alt
 import streamlit as st
 
 import db
-import ui
 
 RASEN = "#1E7D4C"
 TEXT = "#1F2622"
@@ -73,27 +72,3 @@ def seite_verband():
                                     "vereine": st.column_config.NumberColumn("Vereine", width="small"),
                                     "mannschaften": st.column_config.NumberColumn("Mannschaften"),
                                     "plaetze": st.column_config.NumberColumn("Plätze", width="small")})
-
-    st.subheader("Datenprüfung")
-    st.caption("Prüft alle Datensätze gegen 26 Regeln: Spielberechtigung, Pässe, Platzbelegung, Schiedsrichter, "
-               "Spielberichte, Sperren. Jede Zeile zählt die Verstöße.")
-    if st.button("Daten jetzt prüfen", icon=":material/fact_check:"):
-        with st.spinner("Prüfe …"):
-            ergebnis = db.abfrage("SELECT nr, pruefung, verstoesse FROM v_datenpruefung ORDER BY nr")
-        summe = int(ergebnis["verstoesse"].sum())
-        if summe == 0:
-            st.success("Alle 26 Regeln sind eingehalten.", icon=":material/check_circle:")
-        else:
-            st.error(f"{summe} Verstöße gefunden. Die betroffenen Regeln stehen oben in der Liste.", icon=":material/error:")
-        ergebnis["ok"] = ergebnis["verstoesse"] == 0
-        ergebnis = ergebnis.sort_values(["ok", "nr"])
-        st.dataframe(ergebnis[["nr", "pruefung", "verstoesse"]], hide_index=True, width="stretch",
-                     height=38 + 35 * len(ergebnis),
-                     column_config={"nr": st.column_config.NumberColumn("Nr.", width="small"),
-                                    "pruefung": "Regel", "verstoesse": "Verstöße"})
-    ui.technik(
-        "View v_datenpruefung",
-        "Jede Regel ist eine Abfrage, die Verstöße zählt; die View fasst alle 26 mit `UNION ALL` zusammen. "
-        "Einige Regeln erzwingt die Datenbank ohnehin (Constraints, Trigger), andere prüft nur diese View, "
-        "zum Beispiel die Neutralität der Schiedsrichter.",
-        "SELECT nr, pruefung, verstoesse FROM v_datenpruefung ORDER BY nr;")

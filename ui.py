@@ -220,7 +220,6 @@ def tafel(spiel, gross: bool = False) -> str:
 
 
 STATUS_TEXT = {"aufgestellt": "Aufstellungen freigegeben", "bericht_fehlt": "Spielbericht fehlt",
-               # erst nach sql/erweiterung_vorschlag.sql
                "abgesagt": "abgesagt", "abgebrochen": "abgebrochen, Wertung offen"}
 
 

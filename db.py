@@ -13,7 +13,7 @@ psycopg2.extensions.register_type(psycopg2.extensions.new_type(
     lambda wert, cur: float(wert) if wert is not None else None))
 
 BENOETIGTE_VIEWS = ["v_staffel", "v_teilnahme", "v_spiel", "v_tabelle", "v_torjaeger",
-                    "v_spielerstatistik", "v_sperre_quelle", "v_sperren_aktuell", "v_datenpruefung"]
+                    "v_spielerstatistik", "v_sperre_quelle", "v_sperren_aktuell"]
 
 
 @st.cache_resource(show_spinner=False)
