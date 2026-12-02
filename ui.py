@@ -462,4 +462,4 @@ def technik(titel: str, text: str, sql: str | None = None):
     #    st.markdown(text)
     #    if sql:
     #        st.code(sql.strip(), language="sql")
-    pass
+    return

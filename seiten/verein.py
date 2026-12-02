@@ -158,13 +158,10 @@ def aufstellung_bearbeiten(spiel_id: int, teilnahme_id: int, durch: str, schlues
                         + ", ".join(info.at[i, "spieler"] for i in mit_ereignis) + ".")
 
     gesperrt = [i for i in start + bank if pd.notna(info.at[i, "sperre"])]
-    with st.expander("Für die Präsentation: Sperrprüfung der Datenbank zeigen"):
-        st.toggle("Gesperrte Spieler trotzdem aufstellen und an die Datenbank senden", key="sperre_testen",
-                  help="Dann prüft nur noch der Trigger. Er lehnt Spieler mit laufender Sperre ab.")
     if gesperrt:
         text = "Gesperrt: " + "; ".join(f"{info.at[i, 'spieler']} ({info.at[i, 'sperre']})" for i in gesperrt)
         if an_db:
-            st.warning(text + ". Die Meldung geht trotzdem an die Datenbank.", icon=":material/warning:")
+            st.warning(text, icon=":material/warning:")
         else:
             probleme.append(text + ".")
     for p in probleme:
